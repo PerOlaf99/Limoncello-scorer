@@ -113,6 +113,34 @@ internal trace and Cimarron's span:
 - Calling parameters on our trace (omission tiny thresholds, sub-gap offset 0.5/0.7): flat (+-0.001).
 - Oracle per-block per-channel delays from Cimarron's trace: agreement +0.005 (relative part) and pos<=1 0.53 -> 0.95 (common part); oracle per-block channel gains: +0.002. So the remaining agreement gap is trace shape late in the read, and the position gap is the per-well common delay.
 
+### Session 2: tried and not adopted (m13 even; "old" = session-1 constants, "cspan" = Cimarron's span, otherwise our own span with the adopted changes)
+- Separation estimate from all / 75 % / 50 % (purest) of each colour cluster: 0.9555 / 0.0317, 0.9555 / 0.0314, 0.9553 / 0.0320 (cspan, old); PLAYER1 table instead of the estimate: 0.9545 / 0.0298 (cspan, old), 0.9568 / 0.0269 (current); shape fidelity unchanged. Flat.
+- One cepstral normalisation shared by the four channels (mean log magnitude / log mean power / log max power): 0.9309 / 0.0327, 0.9297 / 0.0304, 0.9296 / 0.0297 (cspan, old; mostly letter errors). Cimarron normalises per channel.
+- Baseline removed after deconvolution instead (moving min 101 / 201, 20th percentile): 0.9211 / 0.0426, 0.9132 / 0.0422, 0.9457 / 0.0381 (cspan, old).
+- Lifter bands 8-18 / 16-26 / 12-12 / 6-22: 0.9546 / 0.0310, 0.9528 / 0.0290, 0.9541 / 0.0313, 0.9543 / 0.0317 (old); fidelity unchanged (10-20, 14-24, 12-17, 12-27 within 0.0003). Keeping 10 / 20 / 30 % of the spectral envelope (partial lifter): 0.9448 / 0.0180, 0.9324 / 0.0105, 0.9162 / 0.0070; with W x1.1 / x1.25 to compensate: 0.9523 / 0.0271, 0.9531 / 0.0317 (old). All on the trade-off line.
+- Minimum-baseline windows 51 / 201: 0.9519 / 0.0319, 0.9519 / 0.0290 (old). Percentile-baseline windows 61 / 151 / 201 / (101 then mean 201): fidelity within +-0.002 of 101.
+- First-pass width 135 (spec) / 150: 0.9396 / 0.0148, 0.9449 / 0.0194 (old); with the percentile baseline 155 / 185: 0.9480 / 0.0202, 0.9567 / 0.0355. On the line.
+- Last segment on the 1900 grid (padded) instead of end-aligned: 0.9553 / 0.0405 (cspan, old), fidelity at the read end 0.942 -> 0.932.
+- Low-pass width varying linearly along the read between segment centres (outputs at neighbouring widths interpolated per row): 0.9521 / 0.0274 (old), 0.9562 / 0.0244 (current); with linear extrapolation past the last centre 0.9551 / 0.0343 (old). On the line.
+- Per-segment width factors that maximise shape fidelity, per well (oracle): 0.9504 / 0.0231 (cspan, old); as a fixed schedule 1.03 / 0.95 / 0.95 / 0.94: 0.9524 / 0.0200, 1 / 0.95 / 0.95 / 1: 0.9580 / 0.0280 (current). On the line: matching W more closely does not help the calls.
+- Extending the end segments (reflect / zeros / repeat, 256 rows) before the FFT: fidelity flat or worse at both ends.
+- Short-window (21 / 31 / 41) baseline blended in over the last 300-500 rows (the end-of-run blob): fidelity 0.7-0.9 +0.003, last 3 % worse; e2e 0.9521 / 0.0280, 0.9510 / 0.0287 (vs 0.9537 / 0.0273).
+- Inner clip moved after the offsets (no positive T/C floor): 0.9528 / 0.0304 (old), 0.9540 / 0.0291 (with percentile baseline); with the A change 0.9571 / 0.0263 vs 0.9572 / 0.0256 without. Flat.
+- Gate on the caller input (zero below 3 / 6 / 10 % of the local envelope): 0.9571 / 0.0264, 0.9576 / 0.0278, 0.9576 / 0.0276. Flat.
+- Complex-cepstrum deconvolution (lifter applied to the unwrapped phase too): phase unwrapping on these spectra is unstable (0.6552 / 0.3646); not pursued.
+- Criteria for per-block relative channel delays on our own trace (sum of squared envelope, minus pairwise overlap, envelope sum, dominance ratio; shifts -2..2): they reproduce Cimarron's per-block relative lags (G, C, A vs T) in 47-61 % / 47-66 % / 38-55 % of blocks, the fixed table in 67 / 68 / 54 %. Not usable.
+
+### Session 2: diagnostics (oracles; not predictors)
+- Shape fidelity metric (`simtest.py`): per 200-row window and channel with Cimarron peak > 0.3, max over lags +-8 of the correlation of our clipped internal trace with the stored trace, mean by read region. Sensitive to the baseline and to W (+-4 %), insensitive to the lifter and separation.
+- Cimarron's stored trace times our flattening divisor through our caller: 0.9837 / 0.0187 — the caller and scaling are fine.
+- Per-block least-squares oracles fitting our trace to Cimarron's (1024 / 256 / 512 rows): colour map 0.9634 / 0.9637 / 0.9649, per-channel FIR 0.9564, FIR on all channels 0.9668 (cspan, old): the difference is not a local linear filter or mix.
+- Calling sensitivity on Cimarron's own trace: one channel shifted 1 row (T / A) 0.9765 / 0.9725; A x0.8 0.9773; Gaussian blur 0.7 0.9700 / 0.0106; sharpening 0.9833 / 0.0264; noise 2 % of the envelope 0.9815. Each small trace difference costs 0.5-1 %.
+- Hybrids (current code, Cimarron's span; ours lag-aligned and gain-matched per delay block): ours 0.9621 / 0.0273; Cimarron's trace with our values below 15 % of the local envelope 0.9808 / 0.0265; our values above 15 % with Cimarron's small values 0.9644 / 0.0276; one channel of ours at a time T / G / C / A 0.9755 / 0.9780 / 0.9741 / 0.9741. So the agreement gap lives in the peaks (all four channels about equally), the extra gap in the low-level structure.
+- Relative-delay oracle (current code, cspan): 0.9602 / 0.0301 -> 0.9658 / 0.0337.
+- Late mismatches are mostly indel misalignments: in 440 of 650 the Cimarron letter is the letter of one of our neighbours. Extras are not from the gap splitter (123 inserted extras vs 104 on Cimarron's trace); in the read middle 134 / 193 extras sit as a shoulder or ripple on a same-letter neighbour (e.g. the GG at ~4500 in many wells: a ripple on a flat top in our trace, one smooth top in Cimarron's).
+- Common delay (step 2): Cimarron's absolute delays = the PLAYER1 relative table + a per-well common D (relative to the table -4..+8 rows; per-channel medians equal within a well; roughly constant from block 1 on, drifting by 1-2; blocks 0-2 lie closer to 0, like an accumulating per-block estimate). Spearman of D with START TRACE / SEQUENCE -0.34 / -0.38, our onset -0.24, spacing -0.04, W0 / W1 +0.16 / -0.16, mean electrophoresis current -0.44, pre-run levels |rho| <= 0.15, amplitude -0.07. No predictor found.
+- Start (step 3): where Cimarron's START is not 2001, it is our z>8/20 onset + 8..10 (we use onset - 9); 23/48 even wells have START = 2001 and no onset threshold separates them (a z>4/5 crossing before 2001 explains 14 of 23, with 7 counterexamples). Oracle potential with the old constants: Cimarron's start alone 0.9542 / 0.0306, Cimarron's end alone 0.9556 / 0.0253 (vs 0.9537 / 0.0273). The end has three modes (blob peak + 33, blob peak - 96, n - 248 or ~9200) that the signal level before the blob does not separate.
+
 ## Results
 
 | | m13 even (development) | m13 odd (held out, evaluated once) | mb4000 (look only) |
@@ -121,6 +149,17 @@ internal trace and Cimarron's span:
 | Calling on Cimarron's own trace (§3.3 inversion), agreement / extra / pos<=1 / quality exact | 0.9824 / 0.0150 / 0.982 / 0.782 | 0.9825 / 0.0185 / 0.979 / 0.768 | — |
 | Signal: corr with the stored trace, Cimarron's span, T G C A, not aligned | 0.801 0.816 0.796 0.782 | 0.814 0.824 0.800 0.779 | — |
 | same, best whole-trace lag within +-5 | 0.923 0.940 0.919 0.904 | 0.931 0.946 0.924 0.909 | — |
+| **Session 2** (rebuilt scorer, see above): session-1 code re-scored, end to end | 0.9529 / 0.0298 / 0.531 | not evaluated | 0.9359 / 0.7275 / 0.219 (even columns, 186 wells with both files) |
+| Session 2: + percentile baseline | 0.9537 / 0.0273 / 0.533 | not evaluated | — |
+| Session 2: + A offset 0.0127 (current) | 0.9572 / 0.0256 / 0.534 | not evaluated | 0.9373 / 0.7165 / 0.218 (same wells; look only, not tuned) |
+| Session 2 current, Cimarron's span | 0.9602 / 0.0301 / 0.537 | — | — |
+| Session 2: calling on Cimarron's own trace (unchanged code) | 0.9829 / 0.0148 / 0.982 | — | — |
+| Session 2 current: signal corr, Cimarron's span, not aligned / best lag +-5 (T G C A) | 0.808 0.818 0.808 0.803 / 0.930 0.943 0.932 0.928 (session-1 code: 0.801 0.816 0.796 0.782 / 0.926 0.943 0.923 0.909) | — | — |
+
+Session 2 errors, m13 even, current code (missing / extra / mismatch; missing
+includes mismatches): first 10 %: 229 / 169 / 75; 10-70 %: 79 / 191 / 27;
+last 30 %: 1484 / 713 / 825 (session-1 code with the same scorer: 231 / 208 / 99;
+92 / 283 / 38; 1650 / 759 / 1001).
 
 (With SPEC_signal's exact configuration the signal correlations reproduced the spec's 0.806 0.822 0.806 0.790 / 0.924 0.939 0.924 0.904; the two deviations above trade ~0.005 correlation for +0.014 calling agreement.)
 
