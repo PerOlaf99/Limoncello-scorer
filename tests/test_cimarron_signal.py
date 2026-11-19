@@ -110,6 +110,19 @@ def test_estimated_separation_recovers_dye_spectra():
     assert np.max(np.abs(off)) < 0.15
 
 
+def test_percentile_baseline_is_less_biased_by_noise_than_minimum():
+    rng = np.random.default_rng(5)
+    x = 100.0 + rng.normal(0, 5, size=(3000, 4))
+    x[1000:1010, 1] += 400.0                     # a band must not lift the floor
+    floor_min = (x - cs.remove_baseline(x, percentile=0))[200:2800]
+    floor_pct = (x - cs.remove_baseline(x))[200:2800]
+    # the moving minimum sits ~2.5 SD under the true floor (100); the low
+    # percentile sits much closer, and both stay below it
+    assert np.median(floor_min) < 90
+    assert 90 < np.median(floor_pct) < 100
+    assert np.all(cs.remove_baseline(x)[1003:1007, 1] > 350)
+
+
 def test_block_delays_shift_whole_rows():
     x = np.zeros((1000, 4))
     x[500, :] = 1.0

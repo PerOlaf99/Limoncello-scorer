@@ -22,6 +22,9 @@ Cimarron's outputs.
 | `cleanroom/tools/esd_read.py`, `evaluate.py`, `e2e.py`, `oracle.py` | Read only; `esd_read.py` copied to the scratch folder, `e2e.py` adapted there to call `cimarron_clone.call_rsd`. |
 | This repository (`main`) and the phase-1 branch `worktree-agent-a77afb0535a44d93c` (merged) | `rsd_io.read_rsd`; phase-1 empty-capillary rule `has_signal`; the clone's interface. |
 | General literature | Homomorphic (cepstral) deconvolution and liftering; Mamdani-style fuzzy inference with centroid defuzzification; least-squares polynomial fits. |
+| Session 2 (2026-11-19, PC "per"): `/run/media/per/NVMe Disk/limoncello-data/cimarron_cleanroom/data/{m13,mb4000}/{rsd,esd}` | Clean copies of the same plates; the only data used in session 2. m13 EVEN columns only (odd wells never scored or opened for development); mb4000 not used. |
+| Session 2: `.../cimarron_cleanroom/work_rewrite2/` (outside git) | Rebuilt tools, written from the bytes of the .esd files and this log only (the original `esd_read.py`/`evaluate.py`/`e2e.py` are not on this PC): `esd_read.py` (.esd tag reader), `score.py` (alignment scorer), `e2e.py` (end-to-end runner, modes e2e / cspan / own), plus diagnostic scripts listed below. |
+| Session 2: general literature | Needleman-Wunsch global alignment; cross-spectral coherence; percentile (rank) filters as robust floor estimates. |
 
 Not consulted: the patent in any form, the branches/worktrees named as
 forbidden, `cleanroom/work_signal/`, `cleanroom/work_calling/`, any other
@@ -35,12 +38,33 @@ Scratch scripts (not part of the repo) live in `cleanroom/work_rewrite/`:
 `classify.py`, `feat_cmp.py`, `sp_bias.py`, `spec_ratio.py`, `xtalk.py`,
 `delay_pred.py`, `e2e.py`.
 
+Session 2 (2026-11-19) followed the same rules: no patent, no forbidden
+branch/worktree or folder (`/home/per/CE/`, the Windows/SIDS drives,
+`/home/per/Dokumenter/`) was opened; from `main` only `rsd_io.read_rsd` was
+used; development on m13 even wells only. No forbidden material was
+encountered. Note for the operator: `CLEANROOM.md` (phase 1, merged here)
+records that phase 1 read a web summary of patent EP0944739A1; session 2 did
+not use the ideas listed there (mobility-shift search, zones, spline
+up-sampling) for any change. Session-2 scratch scripts (in
+`work_rewrite2/`): `esd_read.py`, `score.py`, `e2e.py`, `exp.py` (variant
+runner), `simtest.py` (shape fidelity), `sigcache.py`, `sigvariant.py`,
+`oracle.py`, `hybrid.py`, `sens.py`, `stages.py`, `xfer.py`, `widths.py`,
+`dips.py`, `offsets.py`, `xtalk.py`, `xprofile.py`, `profile.py`,
+`jitter.py`, `gainvar.py`, `gainplot.py`, `feats.py`, `mism.py`,
+`locallag.py`, `absdelay.py`, `bestW.py`, `wfine.py`, plot helpers.
+
+### Session 2: rebuilt scorer and its calibration
+- .esd layout (read from the bytes): file start .. first tag = `END-START TRACE PROCESSING` records of int32 Current + 4 float32 (instrument channel order); then tag records `0x05 <len> KEY\0` + value, value type byte = element type in the high nibble (0x0 string, 0x9 float32, 0xB int32) and width of the byte-length field in the low nibble (1 or 2 bytes); `SEQUENCE`, `PEAK POSITIONS`, `QUALITY SCORES`, `START/END GOOD SEQUENCE`, `START/END TRACE PROCESSING`, `CHANNELn/BASE` used.
+- Scorer: global Needleman-Wunsch over letters, match +1, mismatch -1, linear gap -2, N a letter like the others, positions not used in the alignment. agreement = identical pairs / Cimarron's base count; extra = our bases opposite a gap / Cimarron's count; pos<=1 = identical pairs within 1 scan / identical pairs. Error table: missing = Cimarron bases not reproduced (gap or mismatch), extra, mismatch; read fraction = Cimarron base index / count.
+- Calibration (branch code unchanged): end to end m13 even 0.9529 / 0.0298 / 0.531 (log: 0.9530 / 0.0312 / 0.533); calling on Cimarron's own trace 0.9829 / 0.0148 / 0.982 (log: 0.9824 / 0.0150 / 0.982). Gap -1 instead gives 0.9568 / 0.0337 (e2e) and 0.9836 / 0.0155 (own); mismatch 0 or gap -3 move the other way; a position-constrained alignment (|dpos| <= 2..8) gives 0.75..0.95. The log's category totals (missing 1968 = n - same, extra 1307, mismatch 1076; our total length 42309 = same + mismatch + extra) confirm the definitions; the remaining 0.0014 in extra is the alignment's tie-breaking (not recoverable without the original tool). All session-2 numbers use this scorer.
+
 ## Design decisions (one line each: source or measurement)
 
 ### Signal stage (`cimarron_signal.py`)
 - Frame: output row i = raw row start_tp - 1 + i, end_tp - start_tp rows — SPEC_signal §1.
 - Span (start/end rules) — SPEC_signal §2 (same onset rule as phase 1).
 - Baseline: moving mean 101 of moving min 101, span only, edges repeated — SPEC_signal §3.
+- **Session 2 deviation: the floor is the moving 10th percentile (101) instead of the moving minimum** (`BASELINE_PERCENTILE`). Measured on m13 even, Cimarron's span: shape fidelity to the stored trace (per 200-row window and channel with a peak > 0.3, max over lags +-8 of the correlation, mean) read 0.1-0.3 / 0.3-0.5 / 0.5-0.7 / 0.9-1.0: min 0.982 / 0.984 / 0.987 / 0.942; p5 0.987 / 0.992 / 0.992 / 0.947; p10 0.987 / 0.992 / 0.992 / 0.948; p20 0.987 / 0.991 / 0.991 / 0.947; p30 0.985 / 0.989 / 0.989 / 0.945. End to end (own span) min 0.9529 / 0.0298; p1 0.9541 / 0.0268; p2 0.9550 / 0.0290; p3 0.9540 / 0.0262; p5 0.9540 / 0.0285; p8 0.9538 / 0.0287; p10 0.9537 / 0.0273; p20 0.9523 / 0.0293 (p10 chosen by fidelity; the e2e differences between p1..p10 are at the noise level). Cimarron's span: 0.9553 / 0.0323 -> 0.9562 / 0.0285. Pre-smoothing before the minimum (Gaussian 1/2/4) was worse (0.9502 / 0.0281, 0.9492 / 0.0320, 0.9492 / 0.0311).
 - Separation applied as M @ x (rows = outputs); PLAYER1 table — SPEC_signal §4.
 - **Deviation: the separation matrix is estimated from the run for known instruments too** (table only as seed; `ESTIMATE_KNOWN`). Measured end to end, m13 even, Cimarron's span: run estimate 0.9403 / extra 0.0199 vs PLAYER1 table 0.9314 / 0.0226 vs each well's own Cimarron matrix (read from its .esd) 0.9338 / 0.0213; read-middle errors drop from ~250 to ~30.
 - Per-segment estimation of the matrix: tried, worse at the read end (0.927); not used.

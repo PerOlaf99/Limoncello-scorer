@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from scipy.ndimage import (gaussian_filter1d, maximum_filter1d, minimum_filter1d,
-                           uniform_filter1d)
+                           percentile_filter, uniform_filter1d)
 
 SEG_LEN = 2048
 SEG_STEP = 1900
@@ -190,9 +190,26 @@ def end_blob(raw: np.ndarray, search: int = 1500) -> int | None:
 # 2. Baseline
 # ---------------------------------------------------------------------------
 
-def remove_baseline(x: np.ndarray, window: int = 101) -> np.ndarray:
-    """x - moving mean(window) of moving min(window), per column, edges repeated."""
-    b = minimum_filter1d(x, window, axis=0, mode="nearest")
+# Floor estimate of the baseline: a low percentile of the window instead of
+# SPEC_signal §3's moving minimum.  The minimum of a noisy channel sits a few
+# noise SDs below the true floor; after colour separation (negative
+# coefficients up to -2) that bias turns into slow negative undulations in
+# the separated channels.  Measured on m13 even (Cimarron's span), shape
+# fidelity to Cimarron's stored trace (mean max-lag window correlation)
+# 0.984 -> 0.992 in the read middle, 0.955 -> 0.966 at the start; end to end
+# 0.9529 / 0.0298 -> 0.9537 / 0.0273 (CLEANROOM_rewrite.md).
+BASELINE_PERCENTILE = 10.0
+
+
+def remove_baseline(x: np.ndarray, window: int = 101,
+                    percentile: float | None = None) -> np.ndarray:
+    """x - moving mean(window) of a moving low percentile(window) (the moving
+    minimum when percentile is 0), per column, edges repeated."""
+    p = BASELINE_PERCENTILE if percentile is None else percentile
+    if p <= 0:
+        b = minimum_filter1d(x, window, axis=0, mode="nearest")
+    else:
+        b = percentile_filter(x, p, size=(window, 1), mode="nearest")
     b = uniform_filter1d(b, window, axis=0, mode="nearest")
     return x - b
 
