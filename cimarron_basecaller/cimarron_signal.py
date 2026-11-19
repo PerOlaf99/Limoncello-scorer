@@ -74,7 +74,13 @@ PLAYER1_DELAYS = np.array([
 ])
 
 PLAYER1_GAIN = np.array([1.441, 1.319, 1.480, 1.404])
-PLAYER1_OFFSET = np.array([-0.0155, 0.0235, -0.0139, 0.1127])
+# Flattening offsets (T, G, C, A).  The A value of the plate mean (0.1127) is
+# lowered by 0.10: with the percentile baseline our A floor sits lower than
+# the minimum-based one, and 0.1127 zeroes 69 % of our A rows against 22 % of
+# Cimarron's stored A rows.  m13 even end to end 0.9537 / 0.0273 ->
+# 0.9572 / 0.0256 (A offset lowered by 0.06 / 0.08 / 0.12 / 0.14: 0.9563 /
+# 0.9576 / 0.9573 / 0.9563 with noflo clipping; CLEANROOM_rewrite.md).
+PLAYER1_OFFSET = np.array([-0.0155, 0.0235, -0.0139, 0.0127])
 DEFAULT_GAIN = np.full(4, 1.41)
 DEFAULT_OFFSET = np.zeros(4)
 FLATTEN_SCALE = 0.60

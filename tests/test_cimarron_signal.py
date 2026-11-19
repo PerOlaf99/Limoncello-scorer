@@ -148,3 +148,7 @@ def test_real_trace_matches_cimarron_processed_trace():
     for c in range(4):
         best.append(max(np.corrcoef(np.roll(res.trace[:, c], k)[10:-10], proc[10:-10, c])[0, 1] for k in range(-5, 6)))
     assert min(best) > 0.85, best
+    # Cimarron's stored A channel is exactly zero on ~22 % of the rows; the
+    # flattening offset must not zero far more of ours (0.1127: 69 %; 0.0127: 51 %)
+    assert np.mean(proc[:, 3] == 0) < 0.4
+    assert np.mean(res.trace[:, 3] <= 0) < 0.6
