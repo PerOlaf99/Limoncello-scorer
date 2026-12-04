@@ -76,6 +76,7 @@ from analyzer_core import (
 
 CHANNEL_ORDER = "ACGT"
 MAX_CHANNELS = 8      # detector channels the viewer can show (Ch5.. beyond A,C,G,T)
+LADDER_FLAG_BP = 1.5   # a ladder band this far (bp) off the curve through the others is labelled orange
 
 
 def _dye_color(dye: str) -> str:
@@ -5704,15 +5705,26 @@ class LimoncelloAnalyzerApp(tk.Tk):
                   fontsize=6, rotation=90, clip_on=True, zorder=8)
         ch = res.ladder_channel
         if 0 < ch <= len(self.chan_show) and self.chan_show[ch - 1].get():
+            # the ladder bands, labelled with their length so the standard
+            # can be read off the trace: dark red, orange where the curve
+            # through the other bands puts this one off (> LADDER_FLAG_BP),
+            # grey for a band left out of the curve
+            std_kw = dict(kw, fontsize=7.5, fontweight="bold")
             for r in res.standards:
                 sc = r["scan"]
                 if not s0 <= sc < s1:
                     continue
                 y = y_at(ch, sc)
-                col = "#7a1f1f" if r["used_in_curve"] else "#999999"
-                ax.plot([xm(sc)], [y], marker="v", ms=3, color=col, zorder=8)
-                ax.annotate(f"{r['band_bp']:g}", (xm(sc), y), xytext=(0, 4),
-                            color=col, **kw)
+                off = r.get("residual_bp")
+                if not r["used_in_curve"]:
+                    col = "#999999"
+                elif off is not None and abs(off) > LADDER_FLAG_BP:
+                    col = "#d35400"
+                else:
+                    col = "#7a1f1f"
+                ax.plot([xm(sc)], [y], marker="v", ms=5, color=col, zorder=8)
+                ax.annotate(f"{r['band_bp']:g}", (xm(sc), y), xytext=(0, 6),
+                            color=col, **std_kw)
         for r in res.rows:
             sc, ch = r["scan"], r["channel"]
             if r["quality"] < self.size_min_quality or not s0 <= sc < s1:

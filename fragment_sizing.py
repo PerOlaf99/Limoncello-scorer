@@ -543,15 +543,35 @@ def _baseline_noise(trace) -> float:
     return mad * 1.4826
 
 
+# A primer/dye front tens of times taller than the bands (polymer test runs:
+# 60 000 against ladder bands of 300-1 000) would set every threshold above
+# the ladder.  When the tallest peak is more than FRONT_RATIO times the
+# FRONT_RANK-th tallest, the thresholds scale from FRONT_RATIO times that peak
+# instead: a ladder has far more than FRONT_RANK bands, a front only a few.
+FRONT_RANK = 10
+FRONT_RATIO = 10.0
+
+
+def _front_guarded_max(z: np.ndarray, mx: float) -> float:
+    """The scale for :func:`detect_peaks` thresholds when *front_guard* is set."""
+    from scipy.signal import find_peaks
+    idx, _ = find_peaks(z, prominence=mx * 0.002)
+    if idx.size < FRONT_RANK:
+        return mx
+    kth = float(np.sort(z[idx])[::-1][FRONT_RANK - 1])
+    return min(mx, FRONT_RATIO * kth) if kth > 0 else mx
+
+
 def detect_peaks(trace, *, min_prominence_frac: float = 0.02,
                  min_height_frac: float = 0.03, cut: int = 0,
-                 smooth: bool = True) -> List[Peak]:
+                 smooth: bool = True, front_guard: bool = False) -> List[Peak]:
     """Prominent local maxima of one channel, above a robust local baseline.
 
     The baseline is the median of the first ~400 scans (the injection region),
     which is where the trace is flattest; prominence/height thresholds are
     fractions of the largest baseline-corrected sample so they scale with the
-    run's gain.
+    run's gain.  With *front_guard* (ladder channels), a few peaks far taller
+    than the rest -- a primer/dye front -- do not set that scale.
     """
     from scipy.signal import find_peaks
 
@@ -567,6 +587,8 @@ def detect_peaks(trace, *, min_prominence_frac: float = 0.02,
     mx = float(z.max())
     if not np.isfinite(mx) or mx <= 0:
         return []
+    if front_guard:
+        mx = _front_guarded_max(z, mx)
     idx, props = find_peaks(z, prominence=mx * min_prominence_frac,
                             height=mx * min_height_frac)
     peaks = []
@@ -672,6 +694,18 @@ def _align_dp(scans: Sequence[int], lengths: Sequence[float],
     return pairs
 
 
+# A quadratic follows the migration curve over a few hundred bases; over
+# 60-900 bp (ET900-R) it cannot, and the right band assignment then scatters
+# several bp about it while a wrong one that bends the ends scores better.
+# With enough anchors to pin it, a cubic follows the whole curve.
+CUBIC_MIN_ANCHORS = 12
+
+
+def _curve_degree(n_anchors: int) -> int:
+    """Degree of the global migration curve through *n_anchors* bands."""
+    return 3 if n_anchors >= CUBIC_MIN_ANCHORS else 2
+
+
 def _align_from(scans: List[int], lengths: List[float], coef: np.ndarray,
                 iterations: int, tf=np.log) -> List[Tuple[int, int]]:
     """Iterate DP alignment against ``scan = polyval(coef, tf(bp))`` and a
@@ -688,7 +722,7 @@ def _align_from(scans: List[int], lengths: List[float], coef: np.ndarray,
         u = tl[[j for _, j in pairs]]
         v = np.asarray([scans[i] for i, _ in pairs], float)
         if len(pairs) >= 5:
-            coef = np.polyfit(u, v, 2)
+            coef = np.polyfit(u, v, _curve_degree(len(pairs)))
         else:
             a, b = _log_linear_fit(u, v)
             coef = np.array([b, a])
@@ -715,6 +749,9 @@ def _trusted(scans: List[int], lengths: List[float],
     return keep
 
 
+EXTEND_REACH = 2        # bands: grow from a matched band up to this far away
+
+
 def _extend(scans: List[int], lengths: List[float],
             pairs: List[Tuple[int, int]], tol: float = 0.35) -> List[Tuple[int, int]]:
     """Grow an alignment band by band from anchors already trusted.
@@ -731,7 +768,9 @@ def _extend(scans: List[int], lengths: List[float],
     while changed:
         changed = False
         for j in range(k):
-            if j in match or not ((j - 1) in match or (j + 1) in match):
+            # next to a matched band, or one band past it (a band the peak
+            # finder missed must not end the walk)
+            if j in match or not any(m in match for m in range(j - EXTEND_REACH, j + EXTEND_REACH + 1) if m != j):
                 continue
             near = sorted(match, key=lambda m: abs(bp[m] - bp[j]))[:4]
             if len(near) < 2:
@@ -743,7 +782,7 @@ def _extend(scans: List[int], lengths: List[float],
             slope = float(np.polyval(np.polyder(coef), bp[j]))
             if slope <= 0:
                 continue
-            nb = [bp[m] for m in (j - 1, j + 1) if 0 <= m < k]
+            nb = [bp[m] for m in (j - 1, j + 1) if 0 <= m < k]   # spacing to the kit's neighbours
             spacing = slope * min(abs(bp[j] - x) for x in nb)
             lo = max((scans[match[m]] for m in match if m < j), default=-np.inf)
             hi = min((scans[match[m]] for m in match if m > j), default=np.inf)
@@ -756,6 +795,9 @@ def _extend(scans: List[int], lengths: List[float],
                 match[j] = i
                 changed = True
     return sorted(((i, j) for j, i in match.items()), key=lambda p: p[1])
+
+
+SKIPPED_PEAK_COST = 0.5
 
 
 def _alignment_score(scans: List[int], lengths: List[float],
@@ -778,7 +820,7 @@ def _alignment_score(scans: List[int], lengths: List[float],
     best, best_fit = float("inf"), None
     for tf in (np.log, np.asarray):
         u = tf(bp)
-        deg = 2 if len(pairs) >= 4 else 1
+        deg = _curve_degree(len(pairs)) if len(pairs) >= 4 else 1
         coef = np.polyfit(u, v, deg)
         resid = v - np.polyval(coef, u)
         err = float(np.sqrt(np.mean(resid ** 2))) / scans_per_bp
@@ -793,9 +835,47 @@ def _alignment_score(scans: List[int], lengths: List[float],
         # unreached long end with peaks that are really its short end.
         tf, coef = best_fit
         last = max(bp)
-        missing = [b for b in missing
+        reached = [b for b in missing
                    if b < last or float(np.polyval(coef, tf(np.asarray([b], float)))[0]) <= n_scans]
-    return best + len(missing)
+        # ...but a run that reaches under MIN_KIT_REACHED of the kit is not
+        # a short run (ladder_fit_ok rejects it): an alignment that crams
+        # the short bands onto the last few peaks must pay for the rest
+        if len(lengths) - (len(missing) - len(reached)) >= MIN_KIT_REACHED * len(lengths):
+            missing = reached
+    # band-height peaks passed over inside the matched span: an alignment
+    # that strides across the ladder, matching every other band, must not
+    # look as good as one that walks it band by band
+    used = {i for i, _ in pairs}
+    skipped = sum(1 for i, s in enumerate(scans) if v[0] < s < v[-1] and i not in used)
+    return best + len(missing) + SKIPPED_PEAK_COST * skipped
+
+
+LANDMARK_TOL = 0.2      # |log| difference between peak and band gap ratios
+
+
+def _landmark_seeds(scans: Sequence[int], lengths: Sequence[float],
+                    tol: Optional[float] = None) -> List[Tuple[int, int]]:
+    """(peak index, band index) where four consecutive peaks space out like
+    four consecutive bands of uneven steps (evenly spaced stretches match
+    anywhere and say nothing)."""
+    tol = LANDMARK_TOL if tol is None else tol
+    sc = np.asarray(scans, float)
+    bp = np.asarray(lengths, float)
+    g = np.diff(sc)
+    d = np.diff(bp)
+    out = []
+    for j in range(len(bp) - 3):
+        dj = d[j:j + 3]
+        if np.ptp(dj) <= 1e-9 * dj.max():
+            continue
+        rd = np.log(dj[:2] / dj[1:])
+        for i in range(len(sc) - 3):
+            gi = g[i:i + 3]
+            if np.any(gi <= 0):
+                continue
+            if np.all(np.abs(np.log(gi[:2] / gi[1:]) - rd) < tol):
+                out.append((i, j))
+    return out
 
 
 def align_peaks(scans: Sequence[int], lengths: Sequence[float],
@@ -860,6 +940,14 @@ def align_peaks(scans: Sequence[int], lengths: Sequence[float],
         for s in range(min(max(3, n - k + 3), n - seed + 1)):
             for b in range(min(2, k - seed + 1)):
                 consider(_extend(scans, lengths, [(s + t, b + t) for t in range(seed)]))
+    # Landmarks: a kit's uneven steps (ET900-R's 300/310 and 600/610) show
+    # as the same gap ratios in the peaks wherever they sit, so four peaks
+    # repeating them seed a walk from the middle of the ladder -- for when
+    # both ends are spoilt (a primer front over the short bands, a missed
+    # band among the long ones).
+    if n >= seed and k >= seed:
+        for i, j in _landmark_seeds(scans, lengths):
+            consider(_extend(scans, lengths, [(i + t, j + t) for t in range(seed)]))
     # Repair: junk ahead of the ladder (primer and dye peaks) can push every
     # seed to pair the first bands one peak too early.  The anchors the rest
     # of the curve predicts well are right; keep those and grow the alignment
@@ -880,6 +968,7 @@ def align_peaks(scans: Sequence[int], lengths: Sequence[float],
 # under this fraction of a typical band (the median of the band-count tallest
 # peaks) are not offered to the aligner.
 LADDER_BAND_REL_HEIGHT = 0.3
+LADDER_BAND_MAX_REL = 4.0
 
 
 def ladder_candidates(peaks: Sequence[Peak], n_bands: int,
@@ -889,10 +978,13 @@ def ladder_candidates(peaks: Sequence[Peak], n_bands: int,
         return list(peaks)
     tall = sorted((p.height for p in peaks), reverse=True)[:n_bands]
     ref = float(np.median(tall))
-    keep = [p for p in peaks if p.height >= rel * ref]
+    # far taller than a typical band: primer, dye or a saturated sample
+    # peak bleeding through, never a band of the kit
+    top = LADDER_BAND_MAX_REL * ref
+    keep = [p for p in peaks if rel * ref <= p.height <= top]
     # a ladder fading badly at one end: loosen rather than drop real bands
     if len(keep) < 0.6 * min(n_bands, len(peaks)):
-        keep = [p for p in peaks if p.height >= 0.5 * rel * ref]
+        keep = [p for p in peaks if 0.5 * rel * ref <= p.height <= top]
     return keep
 
 
@@ -1056,6 +1148,11 @@ def _dye_fits_channel(lad: "Ladder", channel: int, n_channels: int) -> bool:
 
 # a run's kit/channel needs a clean fit in at least this many test wells
 MIN_DETECT_WELLS = 3
+# a fit this strong names the kit from one or two wells (see detect_ladder)
+STRONG_FIT_BANDS = 30
+STRONG_FIT_SPACING = 0.10
+STRONG_FIT_UNEXPLAINED = 0.1
+KIT_WELLS_SHARE = 0.75   # of the most wells a near-equal kit fits, to stay in the running
 
 
 # a run that stopped early may show only part of a kit -- but at least this share
@@ -1105,7 +1202,7 @@ def fit_ladder_channel(trace, ladder, peaks: Optional[List[Peak]] = None) -> Dic
         ladder = load_ladder(ladder)
     if peaks is None:
         peaks = detect_peaks(trace, min_prominence_frac=DEFAULT_LADDER_PROMINENCE_FRAC,
-                             min_height_frac=DEFAULT_LADDER_HEIGHT_FRAC)
+                             min_height_frac=DEFAULT_LADDER_HEIGHT_FRAC, front_guard=True)
     noise = _baseline_noise(trace)
     top = max((p.height for p in peaks), default=0.0)
     out = {"anchors": [], "quality": ladder_fit_quality([], []), "band_height": 0.0,
@@ -1177,7 +1274,7 @@ def detect_ladder(docs, *, matrix=None, kits: Optional[Sequence] = None,
         for c in (channels or range(1, corr.shape[1] + 1)):
             y = corr[:, c - 1]
             pk = detect_peaks(y, min_prominence_frac=DEFAULT_LADDER_PROMINENCE_FRAC,
-                              min_height_frac=DEFAULT_LADDER_HEIGHT_FRAC)
+                              min_height_frac=DEFAULT_LADDER_HEIGHT_FRAC, front_guard=True)
             noise = _baseline_noise(y)
             if not pk or noise <= 0 or max(p.height for p in pk) < MIN_LADDER_SNR * noise:
                 continue                       # nothing standing clear of the noise
@@ -1212,8 +1309,12 @@ def detect_ladder(docs, *, matrix=None, kits: Optional[Sequence] = None,
              for (c, k), v in tally.items()]
     res = {"ladder": None, "channel": None, "wells": n_docs, "wells_ok": 0,
            "table": sorted(table, key=lambda t: (-t["wells_ok"], t["rms_spacing"]))}
-    # one or two clean wells out of dozens is chance, not a size standard
-    table = [t for t in table if t["wells_ok"] >= min(MIN_DETECT_WELLS, n_docs)]
+    # one or two clean wells out of dozens is chance, not a size standard --
+    # unless the fit is one chance does not produce: many bands, tight, and
+    # little left over (a test plate with the ladder in H01 and H12 only)
+    table = [t for t in table if t["wells_ok"] >= min(MIN_DETECT_WELLS, n_docs)
+             or (t["anchors"] >= STRONG_FIT_BANDS and t["rms_spacing"] <= STRONG_FIT_SPACING
+                 and t["unexplained"] <= STRONG_FIT_UNEXPLAINED)]
     if not table:
         return res
     best = max(t["wells_ok"] for t in table)
@@ -1237,6 +1338,11 @@ def detect_ladder(docs, *, matrix=None, kits: Optional[Sequence] = None,
     group = [t for t in contenders if round(t["unexplained"], 2) == least]
     tight = min(t["rms_spacing"] for t in group)
     group = [t for t in group if t["rms_spacing"] <= 3.0 * max(tight, 0.005)]
+    # a kit clean in clearly fewer wells than another that explains the
+    # channel as well is bending onto the right kit's bands where it can
+    # (an evenly spaced ladder read as ET900-R with 310 and 610 missing)
+    wmax = max(t["wells_ok"] for t in group)
+    group = [t for t in group if t["wells_ok"] >= KIT_WELLS_SHARE * wmax]
     most_anch = max(t["anchors"] for t in group)
     group = [t for t in group if t["anchors"] >= most_anch - 1.0]
     pick = min(group, key=lambda t: (len(ladders[t["ladder"]].lengths), t["rms_spacing"],
@@ -1260,6 +1366,14 @@ def detect_ladder(docs, *, matrix=None, kits: Optional[Sequence] = None,
                      and seen(t["ladder"]) != seen(pick["ladder"])]
     res["same_sizes"] = [t["ladder"] for t in contenders if t is not pick
                          and seen(t["ladder"]) == seen(pick["ladder"])]
+    if pick["wells_ok"] < MIN_DETECT_WELLS:
+        # named from one or two wells: any other kit that fits there as
+        # strongly is a real doubt, however the tie-breaks fell
+        res["rivals"] += [t["ladder"] for t in here if t is not pick
+                          and t["ladder"] not in res["rivals"]
+                          and seen(t["ladder"]) != seen(pick["ladder"])
+                          and t["anchors"] >= pick["anchors"] - 2
+                          and t["unexplained"] <= pick["unexplained"] + 0.05]
     return res
 
 
@@ -1671,7 +1785,7 @@ def size_trace(doc, ladder, *, ladder_channel: int = 4,
 
     ladder_peaks = detect_peaks(ladder_trace,
                                 min_prominence_frac=ladder_prominence_frac,
-                                min_height_frac=ladder_height_frac)
+                                min_height_frac=ladder_height_frac, front_guard=True)
     # Every threshold in ``detect_peaks`` is a fraction of the largest sample in
     # its own channel, which leaves nothing to say "this channel holds no
     # ladder": require the largest band to clear the baseline noise by a wide,
@@ -1881,7 +1995,7 @@ def plate_matrix_for(paths, base_order: Optional[str] = None, prefer: str = "aut
 # --------------------------------------------------------------------------- #
 # Bump when a change to detection, rescue or band correction would give a
 # different profile, so cached profiles from older code are not reused.
-LADDER_ENGINE_VERSION = 9
+LADDER_ENGINE_VERSION = 10
 
 
 @dataclass
@@ -1950,7 +2064,7 @@ def default_cache_dir() -> Path:
 
 
 def _profile_key(paths, ladder, ladder_channel, matrix, base_order, plate_rescue,
-                 band_correct) -> Optional[str]:
+                 band_correct, first=None) -> Optional[str]:
     """A cache key that changes when any file of the run, or any setting
     that shapes the profile, changes.  None when the files are not on disk."""
     import hashlib
@@ -1966,7 +2080,8 @@ def _profile_key(paths, ladder, ladder_channel, matrix, base_order, plate_rescue
         else str(ladder)
     mat = matrix if isinstance(matrix, str) else getattr(matrix, "name", repr(matrix))
     h.update(repr((LADDER_ENGINE_VERSION, lad, ladder_channel, mat, base_order,
-                   plate_rescue, band_correct)).encode())
+                   plate_rescue, band_correct,
+                   sorted(str(Path(x).resolve()) for x in (first or [])))).encode())
     return h.hexdigest()
 
 
@@ -1984,7 +2099,8 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
                     base_order: Optional[str] = None, matrix=None, load=None,
                     docs: Optional[dict] = None, detect_sample: int = 8,
                     plate_rescue: bool = True, band_correct: bool = True,
-                    cache_dir="default", on_error=None) -> RunLadder:
+                    cache_dir="default", on_error=None,
+                    first: Optional[Sequence] = None) -> RunLadder:
     """Work out one run's size standard from its wells (*paths*: every trace
     file of the run, so a selection of a few wells is sized the same way as
     the whole plate).
@@ -2006,7 +2122,8 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
     paths = [Path(p) for p in paths]
     cdir = default_cache_dir() if cache_dir == "default" else (Path(cache_dir) if cache_dir else None)
     key = _profile_key(paths, None if auto_kit else ladder, ladder_channel, matrix,
-                       base_order, plate_rescue, band_correct) if cdir else None
+                       base_order, plate_rescue, band_correct,
+                       first=first) if cdir else None
     if key:
         try:
             d = json.loads((cdir / f"{key}.json").read_text(encoding="utf-8"))
@@ -2033,7 +2150,10 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
                 if on_error:
                     on_error(k, exc)
 
-    order = _spread(list(paths))
+    # the wells asked for first (on a test plate the ladder may be in H01
+    # and H12 only), then the rest spread over the plate
+    lead = [Path(p) for p in (first or []) if Path(p) in set(paths)]
+    order = lead + [p for p in _spread(list(paths)) if p not in set(lead)]
     run_lad, lch, status, note = ladder, ladder_channel, "given", ""
     rivals, same, tested = [], [], 0
     if auto_kit or lch is None:
@@ -2178,7 +2298,7 @@ def size_files(paths, ladder="auto", *, ladder_channel: Optional[int] = None,
                                base_order=base_order, matrix=m, load=load, docs=docs,
                                detect_sample=detect_sample, plate_rescue=plate_rescue,
                                band_correct=band_correct, cache_dir=cache_dir,
-                               on_error=on_error)
+                               on_error=on_error, first=ps)
         if profiles is not None:
             profiles[folder] = prof
         lch = prof.channel

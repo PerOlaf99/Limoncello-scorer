@@ -743,6 +743,16 @@ How it works, and what to watch:
   `ladder_rms_bp` and `ladder_ok`, so a table opened on its own still shows
   which lengths stand on a usable ladder. The GUI (Fragment analysis →
   Size selected wells…) remembers the last ladder and channels used.
+- **Ladders behind a primer front, and test plates.** Ladder peak
+  thresholds ignore a few peaks far taller than the bands (a primer/dye
+  front of 60 000 against ET900-R bands of a few hundred). Long ladders are
+  fitted with a cubic migration curve, and the aligner can start mid-ladder
+  from a kit's uneven steps (ET900-R 300/310, 600/610). A plate with the
+  ladder in two wells only (a polymer test with ET900-R in H01 and H12) is
+  named from one very strong fit (30+ bands). The run is reported "kit
+  uncertain" when another kit fits nearly as well. Ladder bands are
+  labelled in bp on the traces, orange when more than 1.5 bp off the curve.
+  See `docs/FRAGMENT_SIZING_QC.md` (engine version 10).
 - **Out-of-range peaks are flagged.** A peak whose scan falls outside the
   ladder's span is extrapolated linearly and written with `in_range = False`;
   those bp values are the least trustworthy.
