@@ -3,6 +3,55 @@
 State of the CTCE species work (`ctce.py`, CTCE window in `sequence_analyzer.py`).
 Everything is on `main`.
 
+## 2026-12-04: the 3D LCM key's layout, checked against the data
+
+Paulo's LCM work (Excel folder): each 96-well plate is one tissue section
+(one layer of the 3D block). The key `tumor_3d_scoring.csv` takes the wells
+from the workbooks. The check is `tools/answer_keys/check_lcm_layout.py`,
+and its output is `answer_keys/tumor_3d_layout_check.csv`.
+
+**Exact check.** The coordinate files (`T170_MF.csv`, `N170_P1F1.csv`,
+`13_P1F15.csv` …; x, y, z, MF, no wells) hold the workbook values under one
+layout only. Every other layout matches no value at all.
+- **A01** = x 1350, y 2070. **H12** = x 90, y 90. x steps down the rows
+  (A→H) and y down the columns (01→12), 180 µm apart.
+- **z = −(S − 1) × 12 µm.** Plate 1 = section S1 = z 0, S6 = −60, S16 = −180.
+- All spots match for T170, N170 and Liver13.
+
+The coordinate files hold some sections the workbooks don't, and they
+disagree with the workbooks on others:
+- LN231 P5F6: S21, S31 and S36 exist only in the CSV, and other sections
+  match only in part (55–92 of 96).
+- T231: the CSV layers S1, S2 and S4 don't match the workbook.
+
+These were **not** added to the key: it isn't known which version is final.
+
+**From the traces.** Each run is aligned on its STD, and trace height is
+rank-correlated with the key's mutant % for the named layout and the 7
+other layouts, against random shuffles of the wells. Of 90 runs:
+
+| Verdict | Runs |
+|---|---|
+| Named layout confirmed | 45 |
+| Inconclusive (too little MF contrast for this test) | 23 |
+| Another layout fits better | 11 |
+| No STD found | 6 |
+| Too few scored wells | 5 |
+
+The 11 to check:
+- **N170 S41:** all three `_re_021215` runs. One copy is best rotated
+  180°, another column-major. The strongest case.
+- **N170 S21:** `_re_021215` Run01 only; Run02 confirms the named layout.
+- **L170 S61:** columns reversed fits better.
+- **T231 P2F6 S7:** both runs, weakly.
+- **T231 P5F6 S1:** the 240915 run, weakly.
+- **LN231 P2F6 S41 and LN231 P5F6 S46:** both already flagged as
+  copy-paste suspects in the key.
+- **LN231 P5F6 S56** and **Liver13 S31**, weakly.
+
+The re-run plates (`_re_`) are over-represented. They may have been loaded
+turned, or the re-run may hold a different set of spots.
+
 ## 2026-11-23: answer keys in place, and the plan for a general engine
 
 **Data** (NVMe disk, `limoncello-data/`; the rules are in `answer_keys/LEGEND_DECISIONS.md`):
