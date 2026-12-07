@@ -4,12 +4,14 @@
 
 Reads the raw OY runs, genotypes every well, and prints per plate the
 agreement and the confusion of hand call -> engine call.  Writes the per-well
-table to --out (default: scratch CSV).
+table to --out (default: snp_bench.csv in the system temp folder).
 """
 import argparse
 import collections
 import csv
+import os
 import sys
+import tempfile
 import time
 import warnings
 from pathlib import Path
@@ -95,7 +97,7 @@ def main():
     ap.add_argument("--runs", nargs="*", default=[])
     ap.add_argument("--placement", action="store_true",
                     help="also score standard placement on every plate with Per's marks")
-    ap.add_argument("--out", default="/tmp/claude-1000/-home-per/ce00d501-b635-470a-b1e4-2b0f4fb1ced0/scratchpad/snp_bench.csv")
+    ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "snp_bench.csv"))
     a = ap.parse_args()
     key = load_key()
     rows, total = [], collections.Counter()
