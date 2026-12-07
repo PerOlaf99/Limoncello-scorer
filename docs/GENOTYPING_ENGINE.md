@@ -223,3 +223,68 @@ Most of the disagreements left are of four kinds:
 - **More keys:** the old GUI's `genotypes_OY_*.csv` cover about 10 genes but
   are not usable as a key (same positions in every well). More of Per's hand
   sheets would widen the test.
+
+## Template-placed assays: REV3L #672/#673 (2026-12-07)
+
+**The assay.** REV3L SNP genotyping (2009–2011) has 157 runs, and six of them
+carry an internal standard: 100309 Run02–06 (lymphoma) and 110309 Run05 (normal
+blood), all with primers #672/#673. The standard is NED on Ch3 and the sample
+is FAM on Ch2. Per's hand calls are on scans 2202 and 2203 (`~/Nedlastinger`).
+They are transcribed into `answer_keys/rev3l_genotypes.csv`: 74 plates and
+7,104 wells, with `rev3l_pages.csv` listing every page. In Per's notation:
+
+- 1, 2, 3 or 4 alone is a homozygote for that allele.
+- A pair such as "1/2", "12" or "2/4" is a heterozygote.
+- "—" is not called and "÷" is no PCR.
+
+**Why the vote failed.** The standard's long gap is no longer than the first
+(about 215/210/95 scans), which `G2_MIN_RATIO` (1.3) rejects. Homo1→Homo2 is
+also above 200 scans. Once those limits were loosened, the primer region's humps
+on Ch3 fitted the same spacing, and the vote took them. On the four runs with
+sheets the vote then agreed with Per in 5–94% of wells.
+
+**Template.** `genotype_plate(..., template="REV3L_672")` places the standard
+from `ctce_standard.TEMPLATES["REV3L_672"]`:
+
+- **Band shares** 0.413 / 0.406 / 0.181 of a span of about 521 scans, from
+  Per's marks on 100309 Run03 (9 wells) and Run04 (19 wells).
+- **Homo1 window** 2500–3300 scans. This holds for the 2009 run settings only,
+  and it is what keeps the search out of the primer region. The sample's last
+  major peak, the product support and the agreement between wells were each
+  tried as a rule, and none of them separated the regions on a plate without
+  product.
+- **`refine`** moves a band onto a clearly taller peak within 25 scans (at
+  least 1.3× taller). The shape fit can otherwise prefer a small shoulder.
+  Placements within 3 scans of the marks went from 18/28 to 23/28.
+
+**Product check.** On template assays the stronger homoduplex must be at least
+2× the standard's band height (`PRODUCT_OVER_STD`). Without it, the standard's
+crosstalk into Ch2 on a plate with no product (110309 Run05) reads as a het at
+both bands: 43 hets before the check, 5 after. It is not applied to the voted OY
+plates, whose strong standard would drop good wells (94.8% → 84.3%).
+
+**Alleles beyond Homo2.** Per numbers the alleles in migration order: 1 =
+Homo1, 2 = Homo2, 3 = the next homoduplex, 4 the one after that.
+`_extra_alleles` looks for sample homoduplexes between Homo2 and the
+heteroduplexes. It leaves out Homo2's +A stutter and pools the positions over
+the plate, so an allele has the same number in every well. Every row gets a
+`genotype` in Per's notation ("2", "1/2", "2/4"). **Not validated:** the
+#672/#673 sheets have no allele 3 or 4, and Per's 4-allele calls (177 het24, 35
+het14) are all on #668/669, which has no standard. On the four plates it names
+an extra allele in 1–3 wells where Per called 1, 2 or 1/2, mostly row D wells
+that Per annotated. These are flagged `allele N`.
+
+**Result** (`tools/genotyping_qc/benchmark_rev3l.py`; agreement counts wells
+both called):
+
+| Run | Per called | Both called | Agree |
+|---|---|---|---|
+| 100309 Run03 | 83 | 69 | 69 |
+| 100309 Run04 | 93 | 91 | 91 |
+| 100309 Run05 | 90 | 86 | 84 |
+| 100309 Run06 | 91 | 80 | 77 |
+| **Total** | | 326 | **321 (98.5%)** |
+
+Run03 and Run04 supplied the template's marks, so Run05 and Run06 are the
+held-out plates. The OY benchmark is unchanged: 94.8% of calls and 86.7% of
+placements.

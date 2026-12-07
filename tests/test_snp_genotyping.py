@@ -236,3 +236,73 @@ def test_a_well_without_its_standard_is_not_called():
     assert rows[gone]["call"] == "no-call" and "no internal standard" in rows[gone]["reason"]
     assert rows[weak]["call"] == "hom1" and "weak-std" in rows[weak]["flags"]
     assert all(0.5 < rows[w]["std_rel"] < 2 for w in ("C01", "D01", "E01"))
+
+
+# ------------------------------------------------- template-placed assays (REV3L)
+def _rev3l_well(rng, genotype, product=8000.0, std_h=1500.0):
+    """A REV3L #672/#673-like well: NED standard on Ch3 with the long gap no
+    longer than the first (215/210/95), Homo1 at ~2900; FAM sample on Ch2,
+    11 scans ahead; and a decoy on Ch3 in the primer region (~2200) with the
+    same spacing, which a plate vote can take for the standard."""
+    t = np.arange(N, dtype=float)
+    tpl_gaps = np.array([215.0, 210.0, 95.0]) * rng.normal(1.0, 0.04, 3)
+    pos = rng.uniform(2860, 2960) + np.concatenate([[0], np.cumsum(tpl_gaps)])
+    std = sum(_peak(t, p, std_h * rng.uniform(0.85, 1.15)) for p in pos)
+    decoy = sum(_peak(t, p, 2.0 * std_h, w=6) for p in 2150 + np.concatenate([[0], np.cumsum(tpl_gaps)]) * 0.55)
+    sp = pos - 11
+    g1 = sp[1] - sp[0]
+    samp = np.zeros(N)
+    if genotype in ("hom1", "het"):
+        samp += _peak(t, sp[0], product)
+    if genotype in ("hom2", "het", "het23"):
+        samp += _peak(t, sp[1], product)
+    if genotype == "het23":
+        samp += _peak(t, sp[1] + 0.4 * g1, product)
+    if genotype in ("het", "het23"):
+        samp += _peak(t, sp[2], 0.5 * product) + _peak(t, sp[3], 0.5 * product)
+    primers = sum(_peak(t, 2050 + 40 * k, 6000) for k in range(4))
+    a = np.zeros((N, 4))
+    col = {ch: sg.acgt_index_for_channel(ORDER, ch) for ch in (1, 2, 3, 4)}
+    a[:, col[2]] = samp + primers + 0.05 * std          # the standard bleeds into Ch2
+    a[:, col[3]] = std + decoy
+    a[:, col[1]] = 0.5 * samp
+    a += 100 + rng.normal(0, 5, a.shape)
+    return a
+
+
+def _rev3l_plate(seed=3):
+    rng = np.random.default_rng(seed)
+    gts = ["hom2"] * 60 + ["het"] * 20 + ["hom1"] * 4 + ["het23"] * 4 + ["none"] * 8
+    wells = [f"{r}{c:02d}" for c in range(1, 13) for r in "ABCDEFGH"]
+    return dict(zip(wells, gts)), {w: _rev3l_well(rng, g) for w, g in zip(wells, gts)}
+
+
+def test_template_places_the_standard_past_a_primer_decoy():
+    truth, arrs = _rev3l_plate()
+    rows = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
+    note = next(iter(rows.values()))["plate_note"]
+    assert "template REV3L_672" in note and "standard on Ch3, sample on Ch2" in note
+    h1 = [int(r["std_scans"].split("/")[0]) for r in rows.values() if r["std_scans"]]
+    assert len(h1) >= 90 and min(h1) > 2700          # never on the primer decoy at ~2150
+    got = {w: rows[w]["call"] for w in truth}
+    for w, gt in truth.items():
+        if gt in ("hom1", "hom2", "het"):
+            assert got[w] == gt, (w, gt, rows[w])
+
+
+def test_no_product_well_is_not_called_from_the_standards_crosstalk():
+    truth, arrs = _rev3l_plate()
+    rows = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
+    for w, gt in truth.items():
+        if gt == "none":
+            assert rows[w]["call"] == "no-call", rows[w]
+            assert rows[w]["genotype"] == ""
+
+
+def test_allele_beyond_homo2_is_named_3():
+    truth, arrs = _rev3l_plate()
+    rows = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
+    for w, gt in truth.items():
+        want = {"hom2": "2", "hom1": "1", "het": "1/2", "het23": "2/3"}.get(gt)
+        if want:
+            assert rows[w]["genotype"] == want, (w, gt, rows[w])

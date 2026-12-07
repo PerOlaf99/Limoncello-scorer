@@ -84,6 +84,9 @@ MIN_PRODUCT_SIGMA = 40.0   # stronger homoduplex below this -> no call
 MINOR_WITH_HET = 0.05      # minor homoduplex share that counts with heteroduplexes
 HET_SHARE = 0.20           # heteroduplex band vs the stronger homoduplex
 TWO_HOMS = 0.40            # minor/major homoduplex: two alleles on its own
+PRODUCT_OVER_STD = 2.0     # template assays: stronger homoduplex under this x the standard's band
+                           # -> no call (not on the voted OY plates, whose strong standard would
+                           # drop good wells: benchmark 94.8% -> 84.3%)
 AI_BELOW = 0.33            # a het with minor/major below this is flagged AI
 
 
@@ -475,8 +478,26 @@ def corrected_plate(docs, base_order="ACTG", matrix="peaks"):
     return arrs, m
 
 
+def _template_standard(arrs, base_order, tpl, is_channel, sample_channel, name):
+    """(PlateStandard, {well: [H1, H2, Het1, Het2]}) placed from a template."""
+    import ctce_standard as cs
+    std_ch = is_channel or (tpl.channels[0] if tpl.channels else 3)
+    smp_ch = sample_channel or (tpl.channels[1] if tpl.channels else 2)
+    icol, scol = acgt_index_for_channel(base_order, std_ch), acgt_index_for_channel(base_order, smp_ch)
+    traces = {w: a for w, a in arrs.items() if a.ndim == 2 and a.shape[0] > CUT + 500}
+    pl = cs.place_plate(traces, tpl, col=icol, rounds=2, sample_col=scol)
+    placed = {w: cs.refine(traces[w][:, icol], p.scans) for w, p in pl.items()}
+    g = np.median(np.diff(np.array(list(placed.values()), float), axis=1), axis=0) \
+        if placed else np.array([0.0, 0.0, 0.0])
+    ps = PlateStandard(sample_col=scol, is_col=icol, gaps=g, wells_agree=len(placed),
+                       wells_total=len(arrs))
+    ps.note = (f"standard on Ch{std_ch}, sample on Ch{smp_ch}; placed from template {name}, "
+               f"spacing {g[0]:.0f}/{g[1]:.0f}/{g[2]:.0f} scans, in {len(placed)} of {len(arrs)} wells")
+    return ps, placed
+
+
 def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None,
-                   run_name="", matrix=None) -> Dict[str, dict]:
+                   run_name="", matrix=None, template=None) -> Dict[str, dict]:
     """Genotype every well of one plate with no marks -> {well: row}.
 
     *docs* maps well -> a trace document with an ``acgt`` array (or the array
@@ -484,7 +505,11 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
     when known; otherwise they are found.  *matrix* (None: raw traces) is a
     dye-overlap matrix or "peaks" for the plate's own, applied first (see
     :func:`corrected_plate`; raw traces still score slightly better, see
-    docs/GENOTYPING_ENGINE.md).  Rows carry ``plate_note``.
+    docs/GENOTYPING_ENGINE.md).  *template* (a :class:`ctce_standard.Template`
+    or a name in ``ctce_standard.TEMPLATES``) places the standard from the
+    assay's band proportions instead of a plate vote: for assays whose
+    spacing the vote's limits reject, or whose primer region mimics it
+    (REV3L #672/#673).  Rows carry ``plate_note``.
     """
     mnote = ""
     if matrix is not None:
@@ -492,7 +517,14 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
         mnote = f"; dye overlap removed ({m.name})"
     else:
         arrs = {w: np.asarray(getattr(d, "acgt", d), float) for w, d in docs.items()}
-    ps = find_plate_standard(arrs, base_order, is_channel, sample_channel)
+    tpl = None
+    if template is not None:
+        import ctce_standard as cs
+        tpl = cs.TEMPLATES[template] if isinstance(template, str) else template
+        ps, tpl_placed = _template_standard(arrs, base_order, tpl, is_channel, sample_channel,
+                                            template if isinstance(template, str) else "template")
+    else:
+        ps = find_plate_standard(arrs, base_order, is_channel, sample_channel)
     if ps is not None:
         ps.note += mnote
     out = {}
@@ -509,13 +541,16 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
             continue
         y = flatten(a[:, ps.is_col]); s = flatten(a[:, ps.sample_col])
         chans[w] = (y, s)
+        if tpl is not None:
+            placed[w] = tpl_placed.get(w)
+            continue
         placed[w] = place_standard(y, noise_sigma(y), ps.gaps, s, noise_sigma(s))
     # Position check: the standard drifts from capillary to capillary, but a
     # placement far from where the rest of the plate has it is a primer or
     # dye front that happened to fit the spacing.  Such wells are placed
     # again, searching only near the plate's own position.
     h1s = [h[0] for h in placed.values() if h]
-    if len(h1s) >= 5:
+    if len(h1s) >= 5 and tpl is None:
         mid = float(np.median(h1s))
         for w, h in placed.items():
             if h and abs(h[0] - mid) > POSITION_WINDOW:
@@ -555,6 +590,13 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
             else:
                 wc.hetero = [peak(x, max(4, half_h)) for x in hits[2:]]
             call, frac2, flags, reason = call_well(wc.homo1, wc.homo2, wc.hetero)
+            y = chans[w][0]
+            std_h = max(float(y[max(0, b - 3):b + 4].max()) for b in hits[:2]) / noise_sigma(y)
+            if tpl is not None and call != "no-call" and PRODUCT_OVER_STD and \
+                    max(wc.homo1, wc.homo2) < PRODUCT_OVER_STD * std_h:
+                call, frac2, flags = "no-call", float("nan"), []
+                reason = (f"no product: strongest homoduplex {max(wc.homo1, wc.homo2):.0f}x noise, "
+                          f"under {PRODUCT_OVER_STD:g}x the standard's band ({std_h:.0f}x)")
             rel = strength.get(w, 0.0) / plate_std if plate_std > 0 else 0.0
             wc.std_rel = rel
             if rel < STD_ABSENT_REL:
@@ -570,7 +612,82 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
         row = wc.as_row(run_name)
         row["plate_note"] = ps.note
         out[w] = row
+    if tpl is not None:
+        _extra_alleles(out, placed, ss, ps)
     return out
+
+
+# ---------------------------------------------------------------- alleles 3, 4, ...
+# A sample homoduplex may run off the standard's two bands: another allele.
+# Per numbers them by migration order (2026-12-07): 1 = Homo1, 2 = Homo2,
+# 3 = the next homoduplex after Homo2, 4 the one after that.  They are looked
+# for between Homo2 and the heteroduplexes, pooled over the plate so the same
+# allele gets the same number in every well.
+EXTRA_REL = 0.25           # an extra homoduplex is at least this x the well's major one
+EXTRA_GROUP = 0.08         # positions (in Homo1->Homo2 gaps past Homo2) closer than this: one allele
+STUTTER_AFTER = (6, 30, 0.4)   # a peak 6-30 scans behind one >= 1/0.4 x taller is its +A stutter
+
+
+def _extra_alleles(out, placed, ss, ps):
+    """Name homoduplexes beyond Homo2 as alleles 3, 4, ... and give every
+    row a ``genotype`` in Per's notation ("2", "1/2", "2/4"; "" = no call)."""
+    from scipy.signal import find_peaks
+    g1 = max(float(ps.gaps[0]), 1.0)
+    found = {}
+    for w, row in out.items():
+        hits = placed.get(w)
+        if not hits or row["call"] == "no-call" or w not in ss:
+            continue
+        s, sig, _ = ss[w]
+        off = ps.offset
+        h2 = hits[1] + off
+        lo = int(h2 + max(15, 0.2 * g1))
+        hi = int(hits[2] + off - max(15, 0.15 * float(ps.gaps[1])))
+        if hi - lo < 10:
+            continue
+        major = max(row["homo1"], row["homo2"]) * sig
+        pk, _ = find_peaks(s[lo:hi], prominence=max(5 * sig, EXTRA_REL * major))
+        xs = [(lo + int(i), float(s[lo + int(i)])) for i in pk]
+        # the +A stutter of Homo2 (or of another extra) is not an allele
+        main = [(int(h2), row["homo2"] * sig)]
+        keep = []
+        for x, h in sorted(xs):
+            if any(STUTTER_AFTER[0] <= x - qx <= STUTTER_AFTER[1] and h <= STUTTER_AFTER[2] * qh
+                   for qx, qh in main + keep):
+                continue
+            keep.append((x, h))
+        if keep:
+            found[w] = [((x - h2) / g1, h / sig) for x, h in keep]
+    us = sorted(u for v in found.values() for u, _ in v)
+    groups = []
+    for u in us:
+        if groups and u - groups[-1][-1] < EXTRA_GROUP:
+            groups[-1].append(u)
+        else:
+            groups.append([u])
+    centres = [float(np.median(g)) for g in groups]
+
+    def name(u):
+        return str(3 + int(np.argmin([abs(u - c) for c in centres])))
+    for w, row in out.items():
+        if row["call"] == "no-call":
+            row["genotype"] = ""
+            continue
+        hts = {"1": row["homo1"], "2": row["homo2"]}
+        for u, h in found.get(w, []):
+            hts[name(u)] = max(hts.get(name(u), 0.0), h)
+        base = {"hom1": ["1"], "hom2": ["2"], "het": ["1", "2"]}[row["call"]]
+        extra = [a for a in hts if a not in ("1", "2")]
+        alle = base + extra
+        if extra:
+            top = max(hts[a] for a in alle)
+            alle = sorted(alle, key=lambda a: -hts[a])
+            alle = [a for a in alle if hts[a] >= EXTRA_REL * top][:2]
+            row["call"] = f"hom{alle[0]}" if len(alle) == 1 else "het"
+            row["flags"] = ",".join([f for f in row["flags"].split(",") if f] +
+                                    [f"allele {a}" for a in extra])
+            row["extra"] = "/".join(f"{a}:{hts[a]:.1f}" for a in extra)
+        row["genotype"] = "/".join(sorted(alle, key=int))
 
 
 # ---------------------------------------------------------------- alignment

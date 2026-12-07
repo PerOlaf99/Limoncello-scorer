@@ -3613,10 +3613,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         active = self._gen_picker_active()
         targets = []
-        for path in self._gen_paths():
-            pk = self._gen_pickers.get(str(path.resolve()))
-            if pk is None:
-                continue
+        # Every loaded well with picks, not just the ones drawn: with the
+        # Graphs box at 3, picking on 12 wells used to mark only the three on
+        # screen and leave the other nine wells' picks silently unmarked.
+        for pk in list(self._gen_pickers.values()):
             mains = [r for r in pk.records if r["kind"] == "main"]
             if not mains:
                 continue

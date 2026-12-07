@@ -52,7 +52,112 @@ def engine_species(run: str) -> dict:
     return {w.well: w.minor_fraction for w in res}
 
 
-ENGINES = {"species": (engine_species, "minor")}
+def _snp_rows(run: str) -> dict:
+    """snp_genotyping on one run: the internal standard (a WT + mutant mix)
+    marks Homo1 / Homo2 / heteroduplexes; rows carry their heights."""
+    import snp_genotyping as sg
+    from analyzer_core import load_trace
+    docs = {f.stem: load_trace(f, base_order="ACTG") for f in sorted(Path(run).glob("*.rsd")) if len(f.stem) == 3}
+    return sg.genotype_plate(docs, base_order="ACTG")
+
+
+def _hets(r) -> float:
+    return sum(float(x) for x in str(r.get("hetero") or "").split("/") if x)
+
+
+def engine_snp_frac2(run: str) -> dict:
+    """Homo2 / (Homo1 + Homo2) from the SNP engine's heights (mutant = Homo2)."""
+    out = {}
+    for w, r in _snp_rows(run).items():
+        h1, h2 = float(r.get("homo1") or 0), float(r.get("homo2") or 0)
+        out[w] = h2 / (h1 + h2) if r.get("std_scans") and h1 + h2 > 0 else None
+    return out
+
+
+def engine_snp_mass(run: str) -> dict:
+    """(Homo2 + heteroduplexes / 2) / all four, by mass action (mutant = Homo2)."""
+    out = {}
+    for w, r in _snp_rows(run).items():
+        h1, h2, ht = float(r.get("homo1") or 0), float(r.get("homo2") or 0), _hets(r)
+        tot = h1 + h2 + ht
+        out[w] = (h2 + ht / 2) / tot if r.get("std_scans") and tot > 0 else None
+    return out
+
+
+WINDOW = (-0.15, 1.25)   # product window, in standard spans from Homo1
+STUTTER = (6, 30, 0.4)   # a peak 6-30 scans behind one >= 1/0.4 x taller: its stutter
+
+
+def engine_wt_rest(run: str) -> dict:
+    """WT = the peak at the standard's Homo1 (the plate's own median spot);
+    every other real peak in the product window is a variant.  Stutter
+    shoulders are folded into their parent.  MF = variants / (WT + variants)."""
+    import plate_overlay as po
+    from analyzer_core import load_trace
+    from scipy.signal import find_peaks
+    docs = {f.stem: load_trace(f, base_order="ACTG") for f in sorted(Path(run).glob("*.rsd")) if len(f.stem) == 3}
+    d = po.overlay_data(docs, "ACTG", "piecewise", "sample")
+    ref = d["ref"]
+    if len(d["traces"]) < 10 or len(ref) < 2:
+        return {}
+    span = ref[-1] - ref[0]
+    lo, hi = ref[0] + WINDOW[0] * span, ref[0] + WINDOW[1] * span
+    # the plate's WT spot: where wells put their peak nearest Homo1
+    near = []
+    for x, y in d["traces"].values():
+        m = (x > ref[0] - 15) & (x < ref[0] + 15)
+        if m.any():
+            near.append(x[m][np.argmax(y[m])])
+    wt_x = float(np.median(near)) if near else ref[0]
+    out = {}
+    for w, (x, y) in d["traces"].items():
+        m = (x >= lo) & (x <= hi)
+        xs, ys = x[m], y[m]
+        if len(ys) < 10 or ys.max() <= 0:
+            out[w] = None
+            continue
+        pk, _ = find_peaks(ys, prominence=0.03 * ys.max(), distance=4)
+        peaks = sorted(((xs[i], ys[i]) for i in pk), key=lambda p: p[0])
+        kept = []
+        for px, py in peaks:   # stutter: just behind a much taller peak
+            if any(STUTTER[0] <= px - qx <= STUTTER[1] and py <= STUTTER[2] * qy for qx, qy in kept):
+                continue
+            kept.append((px, py))
+        wt = max((py for px, py in kept if abs(px - wt_x) <= 6), default=0.0)
+        rest = sum(py for px, py in kept if abs(px - wt_x) > 6)
+        out[w] = rest / (wt + rest) if wt + rest > 0 else None
+    return out
+
+
+# which standard band the WT allele runs with, per (sample, fragment): known
+# from normal tissue / the bulk scan, never from the plate itself.  0 = Homo1.
+WT_BAND = {("LN231", "P2F6"): 1, ("LN231", "P5F6"): 1, ("T231", "P5F6"): 1}
+
+
+def engine_alleles(run: str) -> dict:
+    """ctce_alleles: allele fractions in migration order; the mutant fraction
+    is 1 - the WT allele's share, WT = the allele at band 0 or band 1."""
+    import ctce_alleles as ca
+    from analyzer_core import load_trace
+    docs = {f.stem: load_trace(f, base_order="ACTG") for f in sorted(Path(run).glob("*.rsd")) if len(f.stem) == 3}
+    pa = ca.plate_alleles(docs)
+    if pa is None:
+        return {}
+    out = {}
+    for band in (0, 1):
+        wt = ca.allele_nearest(pa, band)
+        out[f"__band{band}__"] = {w: (None if wt is None else ca.mutant_fraction(wa, wt))
+                                  for w, wa in pa.wells.items()}
+    out["__alleles__"] = [[a.index, round(a.position, 1), a.u, a.wells] for a in pa.alleles]
+    out["__heteros__"] = [[a.index, round(a.position, 1), a.u, a.wells] for a in pa.heteros]
+    return out
+
+
+ENGINES = {"species": (engine_species, "minor"),
+           "alleles": (engine_alleles, "banded"),
+           "snp_frac2": (engine_snp_frac2, "mutant"),
+           "snp_mass": (engine_snp_mass, "mutant"),
+           "wt_rest": (engine_wt_rest, "mutant")}
 
 
 # --------------------------------------------------------------------------- #
@@ -111,7 +216,7 @@ def run_engine(args):
         return run, json.loads(cp.read_text())
     try:
         got = ENGINES[engine][0](run)
-        got = {w: (None if v is None else float(v)) for w, v in got.items()}
+        got = {w: (v if isinstance(v, (dict, list)) or v is None else float(v)) for w, v in got.items()}
     except Exception as exc:                               # noqa: BLE001
         got = {"__error__": repr(exc)}
     cp.parent.mkdir(parents=True, exist_ok=True)
@@ -175,7 +280,9 @@ def main():
         if "__error__" in g:
             prows.append({**base, "error": g["__error__"]})
             continue
-        rows, s = score_plate(plates[k]["wells"], g, kind)
+        if kind == "banded":
+            g = g.get(f"__band{WT_BAND.get((sample, frag), 0)}__", {})
+        rows, s = score_plate(plates[k]["wells"], g, "mutant" if kind == "banded" else kind)
         wrows += [{**base, **r} for r in rows]
         prows.append({**base, **s})
     for name, rows in (("wells", wrows), ("plates", prows)):
@@ -194,7 +301,7 @@ def main():
     print(f"{'study':7s} {'sample':8s} {'frag':6s} {'plates':>6s} {'scored':>7s} {'rho':>6s} {'MAE pp':>7s} {'bias':>6s} {'AUC':>6s}")
 
     def med(ps, f):
-        v = [p[f] for p in ps if p.get(f) is not None]
+        v = [p[f] for p in ps if p.get(f) is not None and p[f] == p[f]]
         return f"{np.median(v):.2f}" if v else "-"
     for g, ps in sorted(groups.items()):
         sc = sum(p["wells_scored"] for p in ps)
