@@ -39,6 +39,7 @@ class Template:
     span_range: Tuple[float, float] = (0.7, 1.4)   # allowed span, as multiples of *span*
     window: Optional[Tuple[int, int]] = None      # where Homo1 may sit (scans), for these run settings
     channels: Optional[Tuple[int, int]] = None    # physical (standard, sample) channels, 1..4
+    alleles: Tuple[Tuple[str, float], ...] = ()   # known alleles past Homo2: (name, Homo1->allele / span)
 
     @property
     def offsets(self) -> np.ndarray:
@@ -65,6 +66,13 @@ TEMPLATES: Dict[str, Template] = {
     # whose humps on Ch3 fit the same spacing; it holds for the 2009 run
     # settings of these six runs (10 kV), not for other conditions.
     "REV3L_672": Template((0.413, 0.406, 0.181), 521.0, window=(2500, 3300), channels=(3, 2)),
+    # REV3L primers #668/#669: Per's marks on 090309 Run01 (28 wells, 2026-12-07):
+    # shares 0.325 / 0.488 / 0.188, span 455-542, Homo1 at 2725-2937.  Allele 4
+    # (Per's "2/4", "1/4") runs at about 0.62 of the span from Homo1 (the engine's
+    # extra homoduplex in 6 of his 2/4 and 1/4 wells there: 0.62-0.65; over the ten
+    # 2009 #668/#669 plates his allele-4 wells span 0.55-0.65, so 0.62 +- ALLELE_TOL 0.06).
+    "REV3L_668": Template((0.325, 0.488, 0.188), 512.0, window=(2400, 3300), channels=(3, 2),
+                          alleles=(("4", 0.62),)),
 }
 
 STD_COL = 0            # raw Ch1

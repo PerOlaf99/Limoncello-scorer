@@ -306,3 +306,24 @@ def test_allele_beyond_homo2_is_named_3():
         want = {"hom2": "2", "hom1": "1", "het": "1/2", "het23": "2/3"}.get(gt)
         if want:
             assert rows[w]["genotype"] == want, (w, gt, rows[w])
+
+
+def test_known_allele_is_named_from_the_templates_ladder():
+    """With the allele's position on the template (Per's numbering is the
+    assay's, not the plate's), the extra homoduplex is that allele; at a
+    position matching no known allele it is flagged and left out."""
+    import ctce_standard as cs
+    truth, arrs = _rev3l_plate()
+    base = cs.TEMPLATES["REV3L_672"]
+    # the synthetic extra runs 0.4 Homo1->Homo2 gaps past Homo2: (1.4 * 215) / 520 of the span
+    at = cs.Template(base.shares, base.span, window=base.window, channels=base.channels,
+                     alleles=(("4", 0.58),))
+    off = cs.Template(base.shares, base.span, window=base.window, channels=base.channels,
+                      alleles=(("4", 0.85),))
+    rows_at = sg.genotype_plate(arrs, ORDER, template=at)
+    rows_off = sg.genotype_plate(arrs, ORDER, template=off)
+    for w, gt in truth.items():
+        if gt == "het23":
+            assert rows_at[w]["genotype"] == "2/4", rows_at[w]
+            assert rows_off[w]["genotype"] == "2", rows_off[w]
+            assert "matches no known allele" in rows_off[w]["flags"]

@@ -32,9 +32,17 @@ keys; medians over plates, rerun from scratch, identical to 4 Dec):
 engine agrees with Per on 98.5% of wells; see `docs/GENOTYPING_ENGINE.md`.
 Per's design rule for this and for mtDNA work alike: find the standard, then
 read every sample homoduplex by its distance to it, like sizing against a
-ladder, so new alleles or mutants show up as new positions. Open:
-- alleles 3/4 are not validated (Per's 4-allele calls are all on #668/669,
-  which has no standard);
+ladder, so new alleles or mutants show up as new positions. Later the same day, Per marked the standard on 090309 Run01 (#668/669). The
+2009 #668 plates do carry it on Ch3, whatever their comments say. That gave
+template REV3L_668, with allele 4 on its ladder at 0.62 of the span: genotypes
+agree on 94.8% of wells over ten plates, and 41/49 of Per's allele-4 wells
+match. Open:
+- 11 false allele-4 calls, four of them repeating in one capillary across two
+  runs with different samples (G04 on 060309 Run02/03, C04 on 090309 Run03/04):
+  an artefact? Ask Per;
+- the September 2011 plates (most allele-4 calls) are missing from the disks;
+- `tests/test_view_controls.py::test_shift_drag_slides_one_graph` is flaky
+  (fails on unchanged code too, perhaps with other Limoncello windows open);
 - the 151 runs without a standard need their own route;
 - flagged wells to check with Per (row D notes, the two Brett II sheets, the
   "4" tallies on 060309).

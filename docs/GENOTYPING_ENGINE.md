@@ -264,27 +264,64 @@ both bands: 43 hets before the check, 5 after. It is not applied to the voted OY
 plates, whose strong standard would drop good wells (94.8% → 84.3%).
 
 **Alleles beyond Homo2.** Per numbers the alleles in migration order: 1 =
-Homo1, 2 = Homo2, 3 = the next homoduplex, 4 the one after that.
-`_extra_alleles` looks for sample homoduplexes between Homo2 and the
-heteroduplexes. It leaves out Homo2's +A stutter and pools the positions over
-the plate, so an allele has the same number in every well. Every row gets a
-`genotype` in Per's notation ("2", "1/2", "2/4"). **Not validated:** the
-#672/#673 sheets have no allele 3 or 4, and Per's 4-allele calls (177 het24, 35
-het14) are all on #668/669, which has no standard. On the four plates it names
-an extra allele in 1–3 wells where Per called 1, 2 or 1/2, mostly row D wells
-that Per annotated. These are flagged `allele N`.
+Homo1, 2 = Homo2, 3 = the next homoduplex, 4 the one after that. That
+numbering belongs to the *assay*, not the plate. Allele 4 is the second
+homoduplex past Homo2 even on a plate without allele 3, so a plate cannot name
+it from its own peaks.
 
-**Result** (`tools/genotyping_qc/benchmark_rev3l.py`; agreement counts wells
-both called):
+`_extra_alleles` finds sample homoduplexes between Homo2 and the
+heteroduplexes, leaving out Homo2's +A stutter. Each one's position is its
+distance from Homo1 as a share of the well's own standard span, read like a
+size off a ladder. Measured in the plate's typical Homo1→Homo2 gap, Per's
+allele-4 wells on 090309 Run01 spread over 0.74–1.06. Measured in each well's
+own span, they sit at 0.62–0.65, because Homo1→Homo2 varies a lot between
+capillaries (shares 0.22–0.38) while the span holds.
 
-| Run | Per called | Both called | Agree |
+- **Known alleles** come from the template's `alleles`, as (name, position)
+  pairs. An extra within `ALLELE_TOL` (0.06) of one is that allele.
+- **An extra matching none** is flagged as "homoduplex at … matches no known
+  allele" and left out of the genotype.
+- **A template without alleles** (REV3L_672) falls back to grouping the plate's
+  extras and numbering them 3, 4, … in order.
+- **The genotype** is the two tallest of the alleles present, each at least
+  `EXTRA_REL` (0.25) of the tallest. Every row gets a `genotype` in Per's
+  notation: "2", "1/2", "2/4".
+
+**#668/#669 (REV3L_668).** On most of these plates (2009) the run comment
+doesn't mention a standard, but the NED standard is on Ch3 all the same.
+
+- **Template:** from Per's marks on 090309 Run01 (28 wells, 2026-12-07): shares
+  0.325 / 0.488 / 0.188, span 512 (455–542), Homo1 2725–2937, window 2400–3300.
+- **Allele 4 at 0.62:** over the ten 2009 plates, the engine's extra
+  homoduplex in Per's 2/4 and 1/4 wells sits at 0.55–0.65 of the span.
+
+  | Allele 4 | Per's 4-wells matched | False 4s | Genotypes agree |
+  |---|---|---|---|
+  | 0.64 ± 0.04 | 31/49 | 8 | 94.0% |
+  | 0.60 ± 0.06 | 41/49 | 13 | 94.6% |
+  | **0.62 ± 0.06** | **41/49** | **11** | **94.8%** |
+  | 0.62 ± 0.08 | 43/49 | 14 | 94.8% |
+
+  Two parameters were set on these same ten plates, and only 090309 Run01
+  supplied the marks.
+- **Four of the false 4s** recur in one well on two runs that hold different
+  samples: G04 on 060309 Run02 and Run03, and C04 on 090309 Run03 and Run04.
+  A peak at the allele-4 position in the same capillary whatever the sample
+  suggests a capillary artefact, not an allele. To check with Per.
+- **F02 on 090309 Run01** ("2/3?", the only allele 3 in the key) was left
+  unmarked by Per: its product peaks are not where he expects them.
+- **The September 2011 plates** (T1–T10, OY1–14, N1–N10) hold most of Per's
+  allele-4 calls, but their runs are on none of the mounted disks.
+
+**Result** (`tools/genotyping_qc/benchmark_rev3l.py`; genotypes in Per's
+notation, over the wells both called):
+
+| Template | Plates | Genotypes agree | Engine no-call |
 |---|---|---|---|
-| 100309 Run03 | 83 | 69 | 69 |
-| 100309 Run04 | 93 | 91 | 91 |
-| 100309 Run05 | 90 | 86 | 84 |
-| 100309 Run06 | 91 | 80 | 77 |
-| **Total** | | 326 | **321 (98.5%)** |
+| REV3L_672 | 100309 Run03–06 | 320/327 = 97.9% | 30 |
+| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 772/814 = 94.8% | 66 |
 
-Run03 and Run04 supplied the template's marks, so Run05 and Run06 are the
-held-out plates. The OY benchmark is unchanged: 94.8% of calls and 86.7% of
+The REV3L_672 total was 321/326 (98.5%) on calls. As genotypes it is 320/327:
+one false allele 4 on Run06 now counts. Run03 and Run04 supplied the
+REV3L_672 marks, and 090309 Run01 the REV3L_668 marks. The OY benchmark is unchanged: 94.8% of calls and 86.7% of
 placements.

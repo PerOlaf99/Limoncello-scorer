@@ -613,7 +613,7 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
         row["plate_note"] = ps.note
         out[w] = row
     if tpl is not None:
-        _extra_alleles(out, placed, ss, ps)
+        _extra_alleles(out, placed, ss, ps, dict(tpl.alleles) if tpl.alleles else None)
     return out
 
 
@@ -624,26 +624,35 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
 # for between Homo2 and the heteroduplexes, pooled over the plate so the same
 # allele gets the same number in every well.
 EXTRA_REL = 0.25           # an extra homoduplex is at least this x the well's major one
-EXTRA_GROUP = 0.08         # positions (in Homo1->Homo2 gaps past Homo2) closer than this: one allele
+EXTRA_GROUP = 0.03         # positions (share of the standard span) closer than this: one allele
+ALLELE_TOL = 0.06          # an extra this close to a template's known allele is that allele (REV3L #668: 0.04 -> 0.06 finds 41 of Per's 49 allele-4 wells, not 34)
 STUTTER_AFTER = (6, 30, 0.4)   # a peak 6-30 scans behind one >= 1/0.4 x taller is its +A stutter
 
 
-def _extra_alleles(out, placed, ss, ps):
-    """Name homoduplexes beyond Homo2 as alleles 3, 4, ... and give every
-    row a ``genotype`` in Per's notation ("2", "1/2", "2/4"; "" = no call)."""
+def _extra_alleles(out, placed, ss, ps, known=None):
+    """Name homoduplexes beyond Homo2 and give every row a ``genotype`` in
+    Per's notation ("2", "1/2", "2/4"; "" = no call).
+
+    A position is the homoduplex's distance from Homo1 as a share of the
+    well's own standard span (Homo1 -> Hetero2): like a size read off a
+    ladder, it holds from capillary to capillary where scans don't.  With
+    *known* (the template's alleles, {name: position}) an extra is named by
+    the nearest known allele within ``ALLELE_TOL``; one that matches none is
+    flagged as a new allele and left out of the genotype.  Without, the
+    plate's extras are grouped and numbered 3, 4, ... in migration order."""
     from scipy.signal import find_peaks
-    g1 = max(float(ps.gaps[0]), 1.0)
     found = {}
     for w, row in out.items():
         hits = placed.get(w)
-        if not hits or row["call"] == "no-call" or w not in ss:
+        if not hits or len(hits) < 4 or row["call"] == "no-call" or w not in ss:
             continue
         s, sig, _ = ss[w]
         off = ps.offset
+        g1, span = hits[1] - hits[0], float(hits[3] - hits[0])
         h2 = hits[1] + off
         lo = int(h2 + max(15, 0.2 * g1))
-        hi = int(hits[2] + off - max(15, 0.15 * float(ps.gaps[1])))
-        if hi - lo < 10:
+        hi = int(hits[2] + off - max(15, 0.15 * (hits[2] - hits[1])))
+        if hi - lo < 10 or span <= 0:
             continue
         major = max(row["homo1"], row["homo2"]) * sig
         pk, _ = find_peaks(s[lo:hi], prominence=max(5 * sig, EXTRA_REL * major))
@@ -657,36 +666,52 @@ def _extra_alleles(out, placed, ss, ps):
                 continue
             keep.append((x, h))
         if keep:
-            found[w] = [((x - h2) / g1, h / sig) for x, h in keep]
-    us = sorted(u for v in found.values() for u, _ in v)
-    groups = []
-    for u in us:
-        if groups and u - groups[-1][-1] < EXTRA_GROUP:
-            groups[-1].append(u)
-        else:
-            groups.append([u])
-    centres = [float(np.median(g)) for g in groups]
+            found[w] = [((x - off - hits[0]) / span, h / sig) for x, h in keep]
+    if known:
+        def name(u):
+            a, c = min(known.items(), key=lambda kv: abs(u - kv[1]))
+            return a if abs(u - c) <= ALLELE_TOL else None
+    else:
+        us = sorted(u for v in found.values() for u, _ in v)
+        groups = []
+        for u in us:
+            if groups and u - groups[-1][-1] < EXTRA_GROUP:
+                groups[-1].append(u)
+            else:
+                groups.append([u])
+        centres = [float(np.median(g)) for g in groups]
 
-    def name(u):
-        return str(3 + int(np.argmin([abs(u - c) for c in centres])))
+        def name(u):
+            return str(3 + int(np.argmin([abs(u - c) for c in centres])))
     for w, row in out.items():
         if row["call"] == "no-call":
             row["genotype"] = ""
             continue
         hts = {"1": row["homo1"], "2": row["homo2"]}
+        new = []
         for u, h in found.get(w, []):
-            hts[name(u)] = max(hts.get(name(u), 0.0), h)
+            a = name(u)
+            if a is None:
+                new.append(u)
+            else:
+                hts[a] = max(hts.get(a, 0.0), h)
         base = {"hom1": ["1"], "hom2": ["2"], "het": ["1", "2"]}[row["call"]]
         extra = [a for a in hts if a not in ("1", "2")]
         alle = base + extra
+        flags = [f for f in row["flags"].split(",") if f]
         if extra:
             top = max(hts[a] for a in alle)
             alle = sorted(alle, key=lambda a: -hts[a])
             alle = [a for a in alle if hts[a] >= EXTRA_REL * top][:2]
             row["call"] = f"hom{alle[0]}" if len(alle) == 1 else "het"
-            row["flags"] = ",".join([f for f in row["flags"].split(",") if f] +
-                                    [f"allele {a}" for a in extra])
+            flags += [f"allele {a}" for a in extra]
             row["extra"] = "/".join(f"{a}:{hts[a]:.1f}" for a in extra)
+        if new:
+            flags.append("homoduplex at " + "/".join(f"{u:.2f}" for u in new)
+                         + " of the span matches no known allele")
+        if found.get(w):
+            row["extra_pos"] = "/".join(f"{u:.3f}" for u, _ in found[w])
+        row["flags"] = ",".join(flags)
         row["genotype"] = "/".join(sorted(alle, key=int))
 
 

@@ -567,9 +567,12 @@ There is also a third job, still library-only:
   For an assay the vote can't handle, `genotype_plate(..., template=...)`
   places the standard from that assay's band proportions
   (`ctce_standard.TEMPLATES`, learned from about 10 marked wells). With the
-  REV3L #672/#673 template it agrees with Per on 98.5% of 326 wells. With a
-  template, every row also gets a `genotype` in Per's notation ("2", "1/2",
-  "2/4"), and alleles past Homo2 are numbered 3, 4, … in migration order.
+  REV3L templates its genotypes agree with Per's on 97.9% of 327 wells
+  (#672/#673) and 94.8% of 814 wells (#668/#669). With a template, every row
+  also gets a `genotype` in Per's notation ("2", "1/2", "2/4"). Alleles past
+  Homo2 are named from the template's ladder of known allele positions, each
+  a share of the well's own standard span; for #668/#669 that is allele 4,
+  matched in 41 of Per's 49 allele-4 wells.
   See [docs/GENOTYPING_ENGINE.md](docs/GENOTYPING_ENGINE.md).
 
 - **Batch auto-genotyping** — **Auto genotyping ▸ Auto-genotype
