@@ -3,6 +3,42 @@
 State of the CTCE species work (`ctce.py`, CTCE window in `sequence_analyzer.py`).
 Everything is on `main`.
 
+## 2026-12-07: mutant-fraction engines scored; REV3L genotyping
+
+**MF harness** (`tools/genotyping_qc/mf_harness.py`, 96 plates, tumour + testis
+keys; medians over plates, rerun from scratch, identical to 4 Dec):
+
+| Engine | rho | MAE pp | bias | AUC |
+|---|---|---|---|---|
+| species (baseline) | 0.18 | 13.6 | +4.0 | 0.65 |
+| alleles | 0.39 | 17.2 | +11.0 | 0.86 |
+| snp_frac2 | 0.39 | 16.0 | +1.7 | 0.79 |
+| **snp_mass** | **0.50** | **12.3** | +2.3 | 0.85 |
+| wt_rest | 0.39 | 23.2 | +17.4 | 0.82 |
+
+- `snp_mass` works on Testis5 (rho 0.71–0.73, MAE 7–8) and Liver13 (0.72), and is
+  middling on N170.
+- It fails on P1F1 T170/L170: about 20 pp high, with no correlation. Suspect the
+  standard placement there; the P1F1 template in `ctce_standard` isn't used by
+  any harness engine yet.
+- LN231/T231 read 36–56 pp low because WT runs with Homo2 there. Applying
+  `WT_BAND` removes the bias (MAE 12.3 overall), but LN231 still has no
+  correlation. T231 P2F6 reads about 38 low and is not in `WT_BAND`: ask Per
+  which band WT runs with.
+
+**REV3L** (Per's SNP project, 2009–2011, 157 runs): hand calls on scans
+2202/2203 → `answer_keys/rev3l_genotypes.csv`. Only six runs carry a standard
+(100309 Run02–06 and 110309 Run05, primers #672/#673). The template-placed
+engine agrees with Per on 98.5% of wells; see `docs/GENOTYPING_ENGINE.md`.
+Per's design rule for this and for mtDNA work alike: find the standard, then
+read every sample homoduplex by its distance to it, like sizing against a
+ladder, so new alleles or mutants show up as new positions. Open:
+- alleles 3/4 are not validated (Per's 4-allele calls are all on #668/669,
+  which has no standard);
+- the 151 runs without a standard need their own route;
+- flagged wells to check with Per (row D notes, the two Brett II sheets, the
+  "4" tallies on 060309).
+
 ## 2026-12-04: the 3D LCM key's layout, checked against the data
 
 Paulo's LCM work (Excel folder): each 96-well plate is one tissue section

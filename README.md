@@ -563,8 +563,14 @@ There is also a third job, still library-only:
   by a plate vote, places it in every well, and calls hom1 / hom2 / het (with
   an AI flag and a directional Homo2 fraction). On 12 plates hand-scored by
   Per (rs1695, ABCC2, CYBA, GSTA1, IL10; 1,138 wells) it agrees with 94%, and
-  it places the standard where Per marked it in 86% of 1,111 marked wells. See
-  [docs/GENOTYPING_ENGINE.md](docs/GENOTYPING_ENGINE.md).
+  it places the standard where Per marked it in 86% of 1,111 marked wells.
+  For an assay the vote can't handle, `genotype_plate(..., template=...)`
+  places the standard from that assay's band proportions
+  (`ctce_standard.TEMPLATES`, learned from about 10 marked wells). With the
+  REV3L #672/#673 template it agrees with Per on 98.5% of 326 wells. With a
+  template, every row also gets a `genotype` in Per's notation ("2", "1/2",
+  "2/4"), and alleles past Homo2 are numbered 3, 4, … in migration order.
+  See [docs/GENOTYPING_ENGINE.md](docs/GENOTYPING_ENGINE.md).
 
 - **Batch auto-genotyping** — **Auto genotyping ▸ Auto-genotype
   sample window…** calls every selected well with no clicking:
