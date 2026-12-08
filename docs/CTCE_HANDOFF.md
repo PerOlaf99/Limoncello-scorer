@@ -46,6 +46,13 @@ match. Open:
   standards (090309 Run01 B10, F12 and nine more marked wells), block allele 4
   where the placement doesn't fit, raise `HET_MIN_SIGMA` and narrow the 1/4
   windows, judged on held-out plates only;
+- placement fix (2026-12-08): the sample anchor now has an 11-scan lag and,
+  in wells with clear product, every IS band with a strong sample peak counts.
+  Per's marks: 45 → 50/56 within 3 scans. A homozygous new allele is a no-call
+  ("standard misplaced?"). Genotypes are now #672 98.5% and #668 96.5% (0
+  false 4s); held-out plates are 93.5%, and no well got worse. Still open:
+  raise `HET_MIN_SIGMA`, narrow the 1/4 windows, and find out why 090309 Run01
+  B10/F12 are called 2, not 2/4, now that they are placed right;
 - 2026-12-08: a QC agent's double check confirmed the counts. A product rescue
   (≥150× noise) gave back 46 wells; held-out plates are 92.5%, but only 68.8%
   of Per-called wells get a call there (weak product);

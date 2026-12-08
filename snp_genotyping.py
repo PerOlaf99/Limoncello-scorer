@@ -757,6 +757,14 @@ def _extra_alleles(out, placed, ss, ps, known=None, het_pairs=None):
             row["call"] = f"hom{alle[0]}" if len(alle) == 1 else "het"
             flags += [f"allele {a}" for a in extra]
             row["extra"] = "/".join(f"{a}:{hts[a]:.1f}" for a in extra)
+            if not set(alle) & {"1", "2"}:
+                # no Homo1/Homo2 homoduplex of its own: far likelier a misplaced
+                # standard than a homozygous new allele (Per's one hom 4 on disk,
+                # 060309 Run04 A10, is "4?" with "much ssDNA"; 130309 Run07 F08)
+                row["call"] = "no-call"
+                row["reason"] = ("only new allele(s) " + "/".join(alle)
+                                 + ", no Homo1/Homo2 homoduplex: standard misplaced?")
+                alle = []
         if new:
             flags.append("homoduplex at " + "/".join(f"{u:.2f}" for u in new)
                          + " of the span matches no known allele")

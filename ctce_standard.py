@@ -43,6 +43,9 @@ class Template:
     # where each known het's two heteroduplexes may sit, ("2/4", ((lo, hi), (lo, hi)))
     # in the same units: a new allele is only called in a het when they are there
     het_pairs: Tuple[Tuple[str, Tuple[Tuple[float, float], Tuple[float, float]]], ...] = ()
+    # scans the standard's band runs after the sample's matching homoduplex
+    # (REV3L: 8-16, mostly 9-13, over Per's 56 marked wells)
+    anchor_lag: float = 0.0
 
     @property
     def offsets(self) -> np.ndarray:
@@ -68,14 +71,15 @@ TEMPLATES: Dict[str, Template] = {
     # Homo1 at 2849-2991.  The window keeps the search off the primer region,
     # whose humps on Ch3 fit the same spacing; it holds for the 2009 run
     # settings of these six runs (10 kV), not for other conditions.
-    "REV3L_672": Template((0.413, 0.406, 0.181), 521.0, window=(2500, 3300), channels=(3, 2)),
+    "REV3L_672": Template((0.413, 0.406, 0.181), 521.0, window=(2500, 3300), channels=(3, 2),
+                          anchor_lag=11.0),
     # REV3L primers #668/#669: Per's marks on 090309 Run01 (28 wells, 2026-12-07):
     # shares 0.325 / 0.488 / 0.188, span 455-542, Homo1 at 2725-2937.  Allele 4
     # (Per's "2/4", "1/4") runs at about 0.62 of the span from Homo1 (the engine's
     # extra homoduplex in 6 of his 2/4 and 1/4 wells there: 0.62-0.65; over the ten
     # 2009 #668/#669 plates his allele-4 wells span 0.55-0.65, so 0.62 +- ALLELE_TOL 0.06).
     "REV3L_668": Template((0.325, 0.488, 0.188), 512.0, window=(2400, 3300), channels=(3, 2),
-                          alleles=(("4", 0.62),),
+                          anchor_lag=11.0, alleles=(("4", 0.62),),
                           # Per's Ch2 marks on 19 re-checked wells (2026-12-08) put the 2/4
                           # heteroduplexes at 1.05-1.07 / 1.30-1.36 and 1/4 at 1.48 / 1.83; over
                           # his 53 allele-4 wells on ten plates they spread 1.04-1.08 / 1.24-1.42
@@ -133,12 +137,43 @@ def sample_anchor(s: np.ndarray, cut: int = CUT) -> Optional[int]:
     return int(cut + np.argmax(y[cut:]))
 
 
+# Templates with an anchor_lag (REV3L) also score the sample's other strong
+# peaks: a het sample mirrors all four bands about anchor_lag scans early.  The
+# tallest product peak, a homoduplex, earns ANCHOR_BONUS at Homo1 or Homo2 as
+# before; each other band with a strong sample peak (ANCHOR_REL of the tallest,
+# ANCHOR_MIN_SIGMA x noise) before it earns ANCHOR_EACH.  Only peaks from where
+# the plate's Homo1 can be (round 1 median - ANCHOR_SD sd) count, and only in
+# wells whose product stands at least ANCHOR_PRODUCT x the primer region's
+# tallest peak: on the no-product plate 110309 Run05 Ch2 is full of strong junk
+# that would pull the standard onto weak Ch3 peaks.  Per's 56 marked wells:
+# 45 -> 50 within 3 scans; genotypes see docs/GENOTYPING_ENGINE.md.
+ANCHOR_REL = 0.2
+ANCHOR_EACH = 2.0
+ANCHOR_MIN_SIGMA = 40.0
+ANCHOR_SD = 2.0
+ANCHOR_PRODUCT = 0.75
+
+
+def sample_peaks(s: np.ndarray, cut: int = CUT, rel: float = ANCHOR_REL) -> np.ndarray:
+    """The sample channel's strong product peaks: at least *rel* of the tallest."""
+    from scipy.ndimage import gaussian_filter1d
+    y = gaussian_filter1d(np.asarray(s, float), SMOOTH)
+    if len(y) <= cut:
+        return np.array([], int)
+    pk, _ = find_peaks(y, prominence=_noise(y) * ANCHOR_MIN_SIGMA, distance=3)
+    pk = pk[pk >= cut]
+    return pk[y[pk] >= rel * y[cut:].max()] if len(pk) else pk
+
+
 def place(y: np.ndarray, tpl: Template, cut: int = CUT,
           prior: Optional[Tuple[float, float]] = None,
-          anchor: Optional[int] = None) -> Optional[Placement]:
+          anchor: Optional[int] = None,
+          anchors: Optional[Tuple[np.ndarray, Optional[int]]] = None) -> Optional[Placement]:
     """The best template fit among the peaks of *y* (the standard channel).
     *prior* = (centre, sd) of the plate's Homo1 position, when known;
-    *anchor* = the sample's main product peak (:func:`sample_anchor`)."""
+    *anchor* = the sample's main product peak (:func:`sample_anchor`);
+    *anchors* = (the sample's strong product peaks, the tallest of them), which
+    replaces *anchor* for templates with an ``anchor_lag``."""
     from scipy.ndimage import gaussian_filter1d, minimum_filter1d
     y = gaussian_filter1d(np.minimum(np.asarray(y, float), CLIP), SMOOTH)
     sig = _noise(y)
@@ -185,7 +220,14 @@ def place(y: np.ndarray, tpl: Template, cut: int = CUT,
                     even = float(hs.min() / hs.max())
                     score = (err / SHAPE_TOL) ** 2 + HEIGHT_W * np.log(1 / max(even, 1e-3)) ** 2 \
                         - HEIGHT_GAIN * np.log(hs.min() / sig)
-                    if anchor is not None and min(abs(xs[0] - anchor), abs(xs[1] - anchor)) <= ANCHOR_SCANS:
+                    if anchors is not None and len(anchors[0]):
+                        spk, top = anchors
+                        ok = np.abs(xs[:, None] - tpl.anchor_lag - spk[None, :]) <= ANCHOR_SCANS
+                        main = bool(ok[:2, spk == top].any())
+                        ok[:, spk == top] = False
+                        score -= ANCHOR_BONUS * main + ANCHOR_EACH * int(ok.any(axis=1).sum())
+                    elif anchor is not None and min(abs(xs[0] - anchor - tpl.anchor_lag),
+                                                    abs(xs[1] - anchor - tpl.anchor_lag)) <= ANCHOR_SCANS:
                         score -= ANCHOR_BONUS
                     if prior is not None:
                         score += ((p - prior[0]) / prior[1]) ** 2 / 4
@@ -207,6 +249,19 @@ def place_plate(traces: Dict[str, np.ndarray], tpl: Template, col: int = STD_COL
     Homo1 positions as a soft prior (the wells of one plate run together)."""
     def anc(a):
         return sample_anchor(a[:, sample_col]) if sample_col is not None and a.shape[1] > sample_col else None
+
+    def ancs(a, lo):
+        if lo is None or not tpl.anchor_lag or sample_col is None or a.shape[1] <= sample_col:
+            return None
+        from scipy.ndimage import gaussian_filter1d
+        y = gaussian_filter1d(np.asarray(a[:, sample_col], float), SMOOTH)
+        b = int(max(CUT + 1, lo - tpl.anchor_lag))
+        if b >= len(y) or y[b:].max() < ANCHOR_PRODUCT * y[CUT:b].max():
+            return None        # no clear product: the sample channel holds only primer and junk
+        pk = sample_peaks(a[:, sample_col])
+        pk = pk[pk >= b]
+        # the tallest is a homoduplex: it may only stand for Homo1 or Homo2
+        return pk, (int(pk[np.argmax(y[pk])]) if len(pk) else None)
     out = {w: place(a[:, col], tpl, anchor=anc(a)) for w, a in traces.items()}
     out = {w: p for w, p in out.items() if p is not None}
     for _ in range(rounds - 1):
@@ -215,7 +270,9 @@ def place_plate(traces: Dict[str, np.ndarray], tpl: Template, col: int = STD_COL
         x = np.array([p.scans[0] for p in out.values()], float)
         c = float(np.median(x))
         sd = max(30.0, 1.4826 * float(np.median(np.abs(x - c))))
-        new = {w: place(a[:, col], tpl, prior=(c, sd), anchor=anc(a)) for w, a in traces.items()}
+        lo = c - ANCHOR_SD * sd
+        new = {w: place(a[:, col], tpl, prior=(c, sd), anchor=anc(a), anchors=ancs(a, lo))
+               for w, a in traces.items()}
         out = {w: p for w, p in new.items() if p is not None}
     return out
 

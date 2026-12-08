@@ -376,7 +376,8 @@ doesn't mention a standard, but the NED standard is on Ch3 all the same.
     - **The 1/4 windows rest on 13 wells**; narrowing them by 0.01–0.02 is as
       good or better. The 2/4 windows held when re-derived from half the plates.
     - **A misplaced standard still yields odd 4s** (130309 Run07 F08 called hom
-      4). Allele 4 should be blocked where the placement doesn't fit.
+      4). Allele 4 should be blocked where the placement doesn't fit. Done:
+      see "Placement fix" below.
     - Dropping the width rule brought back three false calls on the no-product
       plate 110309 Run05: the state before the width rule, not a new fault.
 - **F02 on 090309 Run01** ("2/3?", the only allele 3 in the key) was left
@@ -384,31 +385,75 @@ doesn't mention a standard, but the NED standard is on Ch3 all the same.
 - **The September 2011 plates** (T1–T10, OY1–14, N1–N10) hold most of Per's
   allele-4 calls, but their runs are on none of the mounted disks.
 
+**Placement fix** (2026-12-08; `ctce_standard.place_plate`, `Template.anchor_lag`).
+The QC agent found 11 of Per's 56 marked wells with a band more than 3 scans
+off (100309 Run03 D11; Run04 F02, F03, D11, B01, B02; 090309 Run01 A11, A12,
+B10, F12, G04). Two causes:
+- **The sample anchor had no lag.** The old bonus rewarded an IS band at the
+  same scan as the sample's tallest peak, but on Per's marks the IS band runs
+  8–16 scans (mostly 9–13) *after* the sample's homoduplex. So it pulled Homo2
+  onto the small Ch3 peak just before the real one. The REV3L templates now
+  carry `anchor_lag=11`; the mtDNA templates keep 0 and are unchanged.
+- **Only the tallest sample peak counted.** A het sample mirrors all four IS
+  bands (100309 Run04 D11: sample 2937/3160/3381/3489, IS 2950/3171/3395/3503).
+  Now the tallest product peak earns `ANCHOR_BONUS` (4) at Homo1 or Homo2 as
+  before. Each other band with a strong sample peak (≥ 0.2× the tallest,
+  ≥ 40× noise) at the lag earns `ANCHOR_EACH` (2). The tallest is never
+  matched to a heteroduplex band.
+- **Guards, after a first try put the standard on junk:**
+  - On the no-product plate 110309 Run05, Ch2 holds strong primer and ssDNA
+    peaks (a recurring pair near 2560/2790), and they gave about 25 false
+    calls.
+  - So the other peaks count only from the plate's round-1 Homo1 median
+    − 2 sd onward (`ANCHOR_SD`).
+  - They also count only in wells whose product reaches 0.75× the primer
+    region's tallest peak (`ANCHOR_PRODUCT`). Marked wells are mostly ≥ 0.5;
+    the no-product plate is ≤ 0.5.
+  - At 0.5, 110309 Run05 gained 5 false calls; at 1.0, 100309 Run06 G08 lost
+    its call; 0.75 has neither.
+- **Placement:** 45 → 50 of 56 marked wells within 3 scans. Still off:
+  - 090309 Run01 A11: Per's Het1–Het2 gap there is 151 scans, against 82–125
+    elsewhere;
+  - G04: 8 scans, a shoulder;
+  - 100309 Run03 D11 and Run04 E03: near-ties between two Homo1 candidates;
+  - Run04 B01: 14 scans;
+  - Run04 F03: Per's Homo2 at 0.33 of the span, the template's at 0.41.
+- **A homozygous new allele is a no-call.** If the only allele left is a new
+  one (no Homo1/Homo2 homoduplex of note), the reason reads "standard
+  misplaced?". On the disk plates Per has one hom 4, 060309 Run04 A10, written
+  "4?" with "much ssDNA". This removes 130309 Run07 F08.
+
 **Result** (`tools/genotyping_qc/benchmark_rev3l.py`; genotypes in Per's
-notation, over the wells both called; with the product rescue and the
-heteroduplex rule; D11 corrected in the key):
+notation, over the wells both called; with the product rescue, the
+heteroduplex rule and the placement fix; D11 corrected in the key):
 
 | Template | Plates | Genotypes agree | Engine no-call |
 |---|---|---|---|
-| REV3L_672 | 100309 Run03–06 | 321/328 = 97.9% | 29 |
-| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 810/846 = 95.7% | 34 |
+| REV3L_672 | 100309 Run03–06 | 333/338 = 98.5% | 19 |
+| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 826/856 = 96.5% | 24 |
 
-For #668, allele 4 matches in 43/53 of Per's allele-4 wells, with 2 false 4s.
-Before the rescue the figures were 320/327 and 772/814; allele 4 was 41/49,
-with 11 false.
+For #668, allele 4 matches in 43/54 of Per's allele-4 wells, with 0 false 4s.
+
+| Stage | #672 | #668 | #668 allele 4 |
+|---|---|---|---|
+| Before the product rescue | 320/327 | 772/814 | 41/49, 11 false |
+| After the heteroduplex rule | 321/328 = 97.9%, 29 no-calls | 810/846 = 95.7%, 34 no-calls | 43/53, 2 false |
+
+Old against new, well by well, over all 18 plates:
+- 36 wells now agree with Per that did not before (28 tuning, 7 held-out);
+- none got worse;
+- six wells changed but are still wrong. 090309 Run01 B10 and F12 are now
+  placed right, but come out "2" against Per's 2/4;
+- the no-product plate 110309 Run05 is unchanged.
 
 **Plates outside the tuning** (050309 Run04, 130309 Run07, 120309 Run02, 120309
-Run08): genotypes agree on 223/241 = 92.5%. Of the 324 wells Per called there,
-74.4% get a call and 68.8% get a matching call. The rest have weak product
-(under 40× noise, or under 2× the standard and 150× noise).
-- **Placement against Per's marks** (QC agent, 2026-12-08): 11 of the 56
-  marked wells have a band more than 3 scans off.
-  - 100309 Run03 D11; Run04 F02, F03, D11, B01, B02;
-  - 090309 Run01 A11, A12, B10, F12 (48–133 scans, a whole band) and G04.
-
-  The template rounds count 22/28 #672 wells within 3 scans, not 23/28.
-  B10 on 050309 Run06 shows the same fault: Homo1 on a small Ch3 peak (~2730)
-  instead of the big one (~2810).
+Run08): genotypes agree on 230/246 = 93.5% (was 223/241 = 92.5%).
+- Of the 324 wells Per called there, 75.9% get a call and 71.0% a matching
+  call (was 74.4% / 68.8%).
+- The rest have weak product (under 40× noise, or under 2× the standard and
+  150× noise).
+- These plates were not used to set the anchor values, but 110309 Run05 and
+  120309 Run02/08 were looked at while choosing `ANCHOR_PRODUCT`.
 - An independent QC agent (`.claude/agents/genotyping-qc.md`, local)
   reproduced the counts. Refitting the allele-4 centre while holding each plate
   out gives 94.5%.

@@ -368,3 +368,55 @@ def test_new_allele_needs_its_heteroduplexes():
         arrs[w][:, col] += _peak(t, h[0] - 11 + p * (h[3] - h[0]), 4000.0)
     rows = sg.genotype_plate(arrs, ORDER, template=tpl)
     assert rows[w]["genotype"] == "2/4", rows[w]
+
+
+def test_only_a_new_allele_is_a_no_call():
+    """A well whose tallest homoduplex is a new allele, with no Homo1/Homo2
+    homoduplex of note, points to a misplaced standard, not a homozygous
+    new allele (130309 Run07 F08)."""
+    import ctce_standard as cs
+    truth, arrs = _rev3l_plate()
+    base = cs.TEMPLATES["REV3L_672"]
+    tpl = cs.Template(base.shares, base.span, window=base.window, channels=base.channels,
+                      alleles=(("4", 0.58),))
+    rows = sg.genotype_plate(arrs, ORDER, template=tpl)
+    w = next(k for k, g in truth.items() if g == "hom2")
+    h = [int(x) for x in rows[w]["std_scans"].split("/")]
+    t = np.arange(N, dtype=float)
+    arrs[w][:, sg.acgt_index_for_channel(ORDER, 2)] += _peak(t, h[0] - 11 + 0.58 * (h[3] - h[0]), 40000.0)
+    rows = sg.genotype_plate(arrs, ORDER, template=tpl)
+    assert rows[w]["call"] == "no-call" and rows[w]["genotype"] == "", rows[w]
+    assert "standard misplaced" in rows[w]["reason"]
+
+
+def _std_trace(t, pos, hs, seed=5):
+    rng = np.random.default_rng(seed)
+    return sum(_peak(t, p, h) for p, h in zip(pos, hs)) + 100.0 + rng.normal(0, 5, len(t))
+
+
+def test_a_het_sample_anchors_all_four_bands():
+    """The sample of a het mirrors the standard's four bands anchor_lag scans
+    early; that settles a Homo1 the standard alone leaves to a taller decoy."""
+    import ctce_standard as cs
+    tpl = cs.TEMPLATES["REV3L_672"]
+    t = np.arange(N, dtype=float)
+    true = [2900, 3115, 3325, 3420]
+    y = _std_trace(t, true + [2870], [900, 1500, 1500, 1500, 1500])   # weaker Homo1, taller decoy
+    assert cs.place(y, tpl).scans[0] == 2870                         # the standard alone is fooled
+    s = _std_trace(t, [p - 11 for p in true], [8000, 8000, 3000, 3000], seed=6)
+    s += sum(_peak(t, 2050 + 40 * k, 4000) for k in range(4))       # primer peaks
+    pk = cs.sample_peaks(s)
+    p = cs.place(y, tpl, anchors=(pk, int(pk[np.argmax(s[pk])])))
+    assert p.scans == true
+
+
+def test_tallest_sample_peak_is_never_a_heteroduplex_anchor():
+    import ctce_standard as cs
+    tpl = cs.TEMPLATES["REV3L_672"]
+    t = np.arange(N, dtype=float)
+    true = [2900, 3115, 3325, 3420]
+    y = _std_trace(t, true, [1500] * 4)
+    s = _std_trace(t, [true[1] - 11], [8000], seed=7)              # a hom2 sample
+    pk = cs.sample_peaks(s)
+    p = cs.place(y, tpl, anchors=(pk, int(pk[0])))
+    assert p.scans == true
