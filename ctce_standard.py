@@ -40,6 +40,9 @@ class Template:
     window: Optional[Tuple[int, int]] = None      # where Homo1 may sit (scans), for these run settings
     channels: Optional[Tuple[int, int]] = None    # physical (standard, sample) channels, 1..4
     alleles: Tuple[Tuple[str, float], ...] = ()   # known alleles past Homo2: (name, Homo1->allele / span)
+    # where each known het's two heteroduplexes may sit, ("2/4", ((lo, hi), (lo, hi)))
+    # in the same units: a new allele is only called in a het when they are there
+    het_pairs: Tuple[Tuple[str, Tuple[Tuple[float, float], Tuple[float, float]]], ...] = ()
 
     @property
     def offsets(self) -> np.ndarray:
@@ -72,7 +75,13 @@ TEMPLATES: Dict[str, Template] = {
     # extra homoduplex in 6 of his 2/4 and 1/4 wells there: 0.62-0.65; over the ten
     # 2009 #668/#669 plates his allele-4 wells span 0.55-0.65, so 0.62 +- ALLELE_TOL 0.06).
     "REV3L_668": Template((0.325, 0.488, 0.188), 512.0, window=(2400, 3300), channels=(3, 2),
-                          alleles=(("4", 0.62),)),
+                          alleles=(("4", 0.62),),
+                          # Per's Ch2 marks on 19 re-checked wells (2026-12-08) put the 2/4
+                          # heteroduplexes at 1.05-1.07 / 1.30-1.36 and 1/4 at 1.48 / 1.83; over
+                          # his 53 allele-4 wells on ten plates they spread 1.04-1.08 / 1.24-1.42
+                          # and 1.43-1.60 / 1.75-1.92
+                          het_pairs=(("2/4", ((1.02, 1.10), (1.21, 1.45))),
+                                     ("1/4", ((1.41, 1.63), (1.72, 1.96))))),
 }
 
 STD_COL = 0            # raw Ch1

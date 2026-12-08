@@ -317,49 +317,66 @@ doesn't mention a standard, but the NED standard is on Ch3 all the same.
 
   Two parameters were set on these same ten plates, and only 090309 Run01
   supplied the marks.
-- **False 4s recur in four capillaries.** 14 of the 30 extra peaks near the
-  allele-4 position, in wells Per didn't call 4, are in G04 (5 runs), F03 (4),
-  C04 (3) and D04 (2, plus one on 100309 Run06), whatever the sample; Per wrote
-  "? SS" (single-stranded DNA) beside G04 on 060309 Run2. By Per's description
-  SS is an almost symmetric peak, without a homoduplex's sharp front, that
-  doesn't move with the CTCE temperature. Peak shapes do not fit that simply.
-  Aligned at the apex, Per's allele-4 peaks are narrow and nearly symmetric,
-  while the recurring peaks rise steeply and tail like Homo2.
-- **Single-stranded DNA** (Per, 2026-12-08, on OY_rs1695_T3_160910 Run02 A11).
-  - **What Per showed:** the sample's homoduplexes (2307, 2403) line up with
-    the IS bands (2316, 2414). They are needle-sharp (FWHM 2.5–3 scans) with
-    a steep front (low scan side) and a tail on the high side. The ssDNA
-    peaks at 2107 and 2363 are broad (FWHM 9–11) and almost symmetric, and
-    have no IS partner.
-  - **The rule:** `_extra_alleles` now drops an extra whose FWHM is at least
-    `SS_WIDTH` (2.5) × the well's Homo2. Such a well is flagged
-    "single-stranded DNA peak at …".
-  - **Effect on #668:** on the ten tuning plates allele 4 matches 44/53 of
-    Per's wells, one fewer (090309 Run02 F07, Per 1/4, becomes 1). The rule
-    removes false 4s in 050309 Run04 B03 and 060309 Run01 G04.
-  - **The recurring G04/C04 extras are not ssDNA by this test:** they are as
-    narrow as Homo2 (0.9–1.2×). A sharp product in the same well positions on
-    plates of different samples suggests something in the PCR setup, such as
-    contamination in those positions. To check with Per.
+- **False 4s were mostly single-stranded DNA.** 14 of the 30 extra peaks near
+  the allele-4 position, in wells Per didn't call 4, fell in four wells, G04,
+  F03, C04 and D04, across several runs whatever the sample. Per looked at 19
+  wells in the GUI (2026-12-08; `answer_keys/rev3l_recheck_20261208.csv`).
+  - He called the recurring peaks ssDNA. They sit at 0.60–0.64 of the span,
+    right on allele 4, and **show no heteroduplexes**.
+  - That re-check agrees with his 2009 sheets on 18 of 19 wells. On the 19th,
+    090309 Run01 D11, the sheet's "2" was a writing error; it is 1/2, with all
+    four peaks lining up with the IS. The key is corrected.
+- **ssDNA shape.** On OY_rs1695_T3_160910 Run02 A11 (Per's example), ssDNA is
+  broad (FWHM 9–11 scans) and almost symmetric. The homoduplexes are needles
+  (2.5–3 scans) with a steep front and a tail. In the 2009 REV3L runs,
+  though, the ssDNA peaks are about as narrow as Homo2. A width rule
+  (2.5× Homo2) was tried and dropped: it removed a real 1/4 (090309 Run02 F07).
+- **The heteroduplex rule** (`Template.het_pairs`, `_extra_alleles`). A new
+  allele joins a het only when that het's two heteroduplexes are in the
+  trace. Positions are shares of the span, in the IS frame:
+
+  | Het | Per's marks, 6 wells | Spread over his 53 allele-4 wells | Template window |
+  |---|---|---|---|
+  | 2/4 | 1.05–1.07 and 1.30–1.36 | 1.04–1.08 and 1.24–1.42 | 1.02–1.10, 1.21–1.45 |
+  | 1/4 | 1.48 and 1.83 | 1.43–1.60 and 1.75–1.92 | 1.41–1.63, 1.72–1.96 |
+
+  - **What counts as a heteroduplex:** a peak of at least `HET_MIN_SIGMA` (5)
+    × noise and `HET_REL` (0.06) × the new allele's homoduplex. The two must
+    be within `HET_BALANCE` (3×) of each other, or one alone must reach
+    `HET_SINGLE_REL` (0.5) ×.
+  - **Pairing:** the pair must include an allele the well shows (a hom2 can
+    become 2/4, not 1/4).
+  - **A clear 1/2** keeps the usual two-tallest choice.
+  - **Without its heteroduplexes**, the peak is flagged "peak at allele 4's
+    place without its heteroduplexes (single-stranded DNA?)" and left out.
+  - **Effect on the ten #668 tuning plates:**
+    - false 4s fall from 12 to 2;
+    - Per's 4s go from 45 matched to 43 (060309 Run01 A01 and 090309 Run02
+      H02 have heteroduplexes at only 0.05–0.07× the allele-4 peak);
+    - genotypes go from 94.7% to 95.7%;
+    - 17/19 of Per's re-check wells agree, and the other two are the
+      misplaced standards on 090309 Run01 B10 and F12.
+  - **Caveat:** the windows come from the same plates.
 - **F02 on 090309 Run01** ("2/3?", the only allele 3 in the key) was left
   unmarked by Per: its product peaks are not where he expects them.
 - **The September 2011 plates** (T1–T10, OY1–14, N1–N10) hold most of Per's
   allele-4 calls, but their runs are on none of the mounted disks.
 
 **Result** (`tools/genotyping_qc/benchmark_rev3l.py`; genotypes in Per's
-notation, over the wells both called; with the product rescue):
+notation, over the wells both called; with the product rescue and the
+heteroduplex rule; D11 corrected in the key):
 
 | Template | Plates | Genotypes agree | Engine no-call |
 |---|---|---|---|
 | REV3L_672 | 100309 Run03–06 | 321/328 = 97.9% | 29 |
-| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 800/846 = 94.6% | 34 |
+| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 810/846 = 95.7% | 34 |
 
-For #668, allele 4 matches in 44/53 of Per's allele-4 wells, with 12 false 4s (ssDNA rule included).
+For #668, allele 4 matches in 43/53 of Per's allele-4 wells, with 2 false 4s.
 Before the rescue the figures were 320/327 and 772/814; allele 4 was 41/49,
 with 11 false.
 
 **Plates outside the tuning** (050309 Run04, 130309 Run07, 120309 Run02, 120309
-Run08): genotypes agree on 224/241 = 92.9%. Of the 324 wells Per called there,
+Run08): genotypes agree on 223/241 = 92.5%. Of the 324 wells Per called there,
 74.4% get a call and 68.8% get a matching call. The rest have weak product
 (under 40× noise, or under 2× the standard and 150× noise).
 - **Placement against Per's marks** (QC agent, 2026-12-08): 11 of the 56

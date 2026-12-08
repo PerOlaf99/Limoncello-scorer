@@ -37,10 +37,10 @@ ladder, so new alleles or mutants show up as new positions. Later the same day, 
 template REV3L_668, with allele 4 on its ladder at 0.62 of the span: genotypes
 agree on 94.8% of wells over ten plates, and 41/49 of Per's allele-4 wells
 match. Open:
-- false allele-4 calls recur in wells G04/F03/C04/D04 across runs. Per: "SS"
-  means single-stranded DNA, a symmetric peak without a sharp front that doesn't
-  move with temperature. The shapes don't separate yet (see
-  GENOTYPING_ENGINE.md);
+- the false allele-4 calls in G04/F03/C04/D04 were ssDNA (Per's GUI re-check
+  of 19 wells). They are now caught by the heteroduplex rule: a new allele needs
+  its het's heteroduplexes. On #668, false 4s fell from 12 to 2 and genotypes
+  are 95.7%;
 - 2026-12-08: a QC agent's double check confirmed the counts. A product rescue
   (≥150× noise) gave back 46 wells; held-out plates are 92.5%, but only 68.8%
   of Per-called wells get a call there (weak product);

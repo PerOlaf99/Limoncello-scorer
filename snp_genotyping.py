@@ -39,7 +39,6 @@ itself left out.  See docs/GENOTYPING_ENGINE.md.
 from __future__ import annotations
 
 import itertools
-import warnings
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
@@ -616,7 +615,8 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
         row["plate_note"] = ps.note
         out[w] = row
     if tpl is not None:
-        _extra_alleles(out, placed, ss, ps, dict(tpl.alleles) if tpl.alleles else None)
+        _extra_alleles(out, placed, ss, ps, dict(tpl.alleles) if tpl.alleles else None,
+                       dict(tpl.het_pairs) if tpl.het_pairs else None)
     return out
 
 
@@ -628,12 +628,15 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
 # allele gets the same number in every well.
 EXTRA_REL = 0.25           # an extra homoduplex is at least this x the well's major one
 EXTRA_GROUP = 0.03         # positions (share of the standard span) closer than this: one allele
-SS_WIDTH = 2.5             # an extra this x wider (FWHM) than the well's Homo2 is single-stranded DNA
+HET_REL = 0.06             # a known het's heteroduplex: at least this x the new allele's homoduplex
+HET_MIN_SIGMA = 5.0        # ...and this x noise
+HET_BALANCE = 3.0          # ...and the two within this factor of each other
+HET_SINGLE_REL = 0.5       # one heteroduplex alone will do at this x the new allele's homoduplex
 ALLELE_TOL = 0.06          # an extra this close to a template's known allele is that allele (REV3L #668: 0.04 -> 0.06 finds 41 of Per's 49 allele-4 wells, not 34)
 STUTTER_AFTER = (6, 30, 0.4)   # a peak 6-30 scans behind one >= 1/0.4 x taller is its +A stutter
 
 
-def _extra_alleles(out, placed, ss, ps, known=None):
+def _extra_alleles(out, placed, ss, ps, known=None, het_pairs=None):
     """Name homoduplexes beyond Homo2 and give every row a ``genotype`` in
     Per's notation ("2", "1/2", "2/4"; "" = no call).
 
@@ -643,9 +646,14 @@ def _extra_alleles(out, placed, ss, ps, known=None):
     *known* (the template's alleles, {name: position}) an extra is named by
     the nearest known allele within ``ALLELE_TOL``; one that matches none is
     flagged as a new allele and left out of the genotype.  Without, the
-    plate's extras are grouped and numbered 3, 4, ... in migration order."""
-    from scipy.signal import find_peaks, peak_widths
-    found, ss_peaks = {}, {}
+    plate's extras are grouped and numbered 3, 4, ... in migration order.
+
+    With *het_pairs* ({"2/4": ((lo, hi), (lo, hi))}) a new allele joins a het only when
+    that het's two heteroduplexes are in the trace (Per's rule).  A homoduplex
+    at a known allele's place without them is most likely single-stranded
+    DNA, which can sit right there: it is flagged and left out."""
+    from scipy.signal import find_peaks
+    found, geo = {}, {}
     for w, row in out.items():
         hits = placed.get(w)
         if not hits or len(hits) < 4 or row["call"] == "no-call" or w not in ss:
@@ -660,20 +668,7 @@ def _extra_alleles(out, placed, ss, ps, known=None):
             continue
         major = max(row["homo1"], row["homo2"]) * sig
         pk, _ = find_peaks(s[lo:hi], prominence=max(5 * sig, EXTRA_REL * major))
-        # single-stranded DNA (Per): an almost symmetric, broad peak without a
-        # homoduplex's sharp front (and it doesn't move with the temperature)
-        a2 = max(0, int(h2) - 8)
-        h2x = a2 + int(np.argmax(s[a2:int(h2) + 9]))
-        with warnings.catch_warnings():       # a flat Homo2 has no width
-            warnings.simplefilter("ignore")
-            ref = float(peak_widths(s, [h2x], rel_height=0.5)[0][0]) if s[h2x] > 0 else 0.0
-        xs = []
-        for i in pk:
-            x = lo + int(i)
-            if ref > 0 and peak_widths(s, [x], rel_height=0.5)[0][0] >= SS_WIDTH * ref:
-                ss_peaks.setdefault(w, []).append(x)
-                continue
-            xs.append((x, float(s[x])))
+        xs = [(lo + int(i), float(s[lo + int(i)])) for i in pk]
         # the +A stutter of Homo2 (or of another extra) is not an allele
         main = [(int(h2), row["homo2"] * sig)]
         keep = []
@@ -682,8 +677,23 @@ def _extra_alleles(out, placed, ss, ps, known=None):
                    for qx, qh in main + keep):
                 continue
             keep.append((x, h))
+        geo[w] = (s, sig, hits[0] + off, span)
         if keep:
             found[w] = [((x - off - hits[0]) / span, h / sig) for x, h in keep]
+
+    def heteroduplexes(w, pair, h_allele):
+        """True when both heteroduplexes of *pair* stand out where expected
+        (one alone will do when it is strong: the other may merge or run late)."""
+        s, sig, x0, span = geo[w]
+        tops = []
+        for a, b in het_pairs[pair]:
+            lo, hi = int(x0 + a * span), min(len(s), int(x0 + b * span) + 1)
+            pk, _ = find_peaks(s[lo:hi], prominence=HET_MIN_SIGMA * sig) if hi - lo > 2 else ([], None)
+            top = float(s[lo + pk].max()) if len(pk) else 0.0
+            tops.append(top if top >= max(HET_MIN_SIGMA, HET_REL * h_allele) * sig else 0.0)
+        if min(tops) > 0:
+            return max(tops) <= HET_BALANCE * min(tops)
+        return max(tops) >= HET_SINGLE_REL * h_allele * sig
     if known:
         def name(u):
             a, c = min(known.items(), key=lambda kv: abs(u - kv[1]))
@@ -714,9 +724,33 @@ def _extra_alleles(out, placed, ss, ps, known=None):
                 hts[a] = max(hts.get(a, 0.0), h)
         base = {"hom1": ["1"], "hom2": ["2"], "het": ["1", "2"]}[row["call"]]
         extra = [a for a in hts if a not in ("1", "2")]
-        alle = base + extra
         flags = [f for f in row["flags"].split(",") if f]
-        if extra:
+        pair = None
+        if het_pairs and extra and w in geo:
+            for a in list(extra):
+                mine = [k for k in het_pairs if a in k.split("/")]
+                if not mine:
+                    continue
+                # a het of *a* with an allele the well shows
+                ok = [k for k in mine if set(k.split("/")) - {a} <= set(base)
+                      and heteroduplexes(w, k, hts[a])]
+                if ok:
+                    if row["call"] != "het":      # a clear 1/2 keeps the usual choice
+                        pair = pair or ok[0]
+                elif max(hts[b] for b in base) >= EXTRA_REL * hts[a]:
+                    # no heteroduplexes and the sample's own homoduplex is
+                    # there: not a het with *a*, most likely ssDNA
+                    flags.append(f"peak at allele {a}'s place without its heteroduplexes "
+                                 f"(single-stranded DNA?)")
+                    del hts[a]
+                    extra.remove(a)
+        alle = base + extra
+        if pair:
+            alle = pair.split("/")
+            row["call"] = "het"
+            flags += [f"allele {a}" for a in extra]
+            row["extra"] = "/".join(f"{a}:{hts[a]:.1f}" for a in extra)
+        elif extra:
             top = max(hts[a] for a in alle)
             alle = sorted(alle, key=lambda a: -hts[a])
             alle = [a for a in alle if hts[a] >= EXTRA_REL * top][:2]
@@ -726,8 +760,6 @@ def _extra_alleles(out, placed, ss, ps, known=None):
         if new:
             flags.append("homoduplex at " + "/".join(f"{u:.2f}" for u in new)
                          + " of the span matches no known allele")
-        if ss_peaks.get(w):
-            flags.append("single-stranded DNA peak at " + "/".join(str(x) for x in ss_peaks[w]))
         if found.get(w):
             row["extra_pos"] = "/".join(f"{u:.3f}" for u, _ in found[w])
         row["flags"] = ",".join(flags)

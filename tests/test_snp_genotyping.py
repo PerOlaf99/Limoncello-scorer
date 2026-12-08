@@ -349,16 +349,22 @@ def test_strong_product_is_called_beside_a_stronger_standard():
         sg.PRODUCT_SURE_SIGMA = old
 
 
-def test_broad_single_stranded_peak_is_not_an_allele():
-    """Per: ssDNA is a broad, almost symmetric peak without the sharp front of
-    a homoduplex.  One past Homo2 is flagged, not named allele 3/4."""
+def test_new_allele_needs_its_heteroduplexes():
+    """Per: a peak at allele 4's place is a 2/4 only with the 2/4
+    heteroduplexes; without them it is most likely ssDNA, flagged, not called."""
+    import ctce_standard as cs
     truth, arrs = _rev3l_plate()
+    base = cs.TEMPLATES["REV3L_672"]
+    tpl = cs.Template(base.shares, base.span, window=base.window, channels=base.channels,
+                      alleles=(("4", 0.58),), het_pairs=(("2/4", ((1.12, 1.18), (1.27, 1.33))),))
+    rows = sg.genotype_plate(arrs, ORDER, template=tpl)
+    w = next(k for k, g in truth.items() if g == "het23")
+    assert rows[w]["genotype"] == "2", rows[w]
+    assert "without its heteroduplexes" in rows[w]["flags"]
+    h = [int(x) for x in rows[w]["std_scans"].split("/")]
     t = np.arange(N, dtype=float)
     col = sg.acgt_index_for_channel(ORDER, 2)
-    rows0 = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
-    w = next(k for k, g in truth.items() if g == "hom2")
-    h1, h2, het1 = (int(x) for x in rows0[w]["std_scans"].split("/")[:3])
-    arrs[w][:, col] += _peak(t, h2 + 0.45 * (het1 - h2), 8000.0, w=20)
-    rows = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
-    assert rows[w]["genotype"] == "2", rows[w]
-    assert "single-stranded DNA" in rows[w]["flags"]
+    for p in (1.15, 1.30):
+        arrs[w][:, col] += _peak(t, h[0] - 11 + p * (h[3] - h[0]), 4000.0)
+    rows = sg.genotype_plate(arrs, ORDER, template=tpl)
+    assert rows[w]["genotype"] == "2/4", rows[w]
