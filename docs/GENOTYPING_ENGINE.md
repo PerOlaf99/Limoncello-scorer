@@ -357,6 +357,28 @@ doesn't mention a standard, but the NED standard is on Ch3 all the same.
     - 17/19 of Per's re-check wells agree, and the other two are the
       misplaced standards on 090309 Run01 B10 and F12.
   - **Caveat:** the windows come from the same plates.
+  - **Independent QC review** (2026-12-08, third pass): counts reproduced
+    (810/846, allele 4 43/53 with 2 false, re-check 17/19; #672 and the OY
+    benchmark unchanged). Its findings:
+    - **No gain held out.** On 050309 Run04 and 130309 Run07 the rule changes
+      nothing (126/138 either way); the whole 9-well gain is on the ten
+      tuning plates.
+    - **Three wells got worse:** 060309 Run01 A01 (Per 2/4 → 2) and 090309
+      Run02 H02 (Per 1/4 → 1) have faint real heteroduplexes (0.05–0.07×);
+      050309 Run04 B03 (Per 1 → 1/4, held out) has a weak allele-4 peak whose
+      window bumps pass.
+    - **No clean height cut.** Real heteroduplexes go down to 0.05× the
+      allele-4 peak, and some ssDNA wells have bumps at 0.05–0.10×, so
+      `HET_REL` (0.06) has no margin.
+    - **The 5× noise floor is the loophole** for weak allele-4 peaks.
+      `HET_MIN_SIGMA` = 20 gave 812/846 with 0 false 4s, but on the same
+      plates: a hint, not a fix.
+    - **The 1/4 windows rest on 13 wells**; narrowing them by 0.01–0.02 is as
+      good or better. The 2/4 windows held when re-derived from half the plates.
+    - **A misplaced standard still yields odd 4s** (130309 Run07 F08 called hom
+      4). Allele 4 should be blocked where the placement doesn't fit.
+    - Dropping the width rule brought back three false calls on the no-product
+      plate 110309 Run05: the state before the width rule, not a new fault.
 - **F02 on 090309 Run01** ("2/3?", the only allele 3 in the key) was left
   unmarked by Per: its product peaks are not where he expects them.
 - **The September 2011 plates** (T1–T10, OY1–14, N1–N10) hold most of Per's

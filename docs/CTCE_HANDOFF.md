@@ -40,7 +40,12 @@ match. Open:
 - the false allele-4 calls in G04/F03/C04/D04 were ssDNA (Per's GUI re-check
   of 19 wells). They are now caught by the heteroduplex rule: a new allele needs
   its het's heteroduplexes. On #668, false 4s fell from 12 to 2 and genotypes
-  are 95.7%;
+  are 95.7%. A third QC pass reproduced this but found no gain on the two
+  held-out #668 plates, three wells made worse by faint heteroduplexes, and a
+  5×-noise floor too weak for small allele-4 peaks. Next: fix the misplaced
+  standards (090309 Run01 B10, F12 and nine more marked wells), block allele 4
+  where the placement doesn't fit, raise `HET_MIN_SIGMA` and narrow the 1/4
+  windows, judged on held-out plates only;
 - 2026-12-08: a QC agent's double check confirmed the counts. A product rescue
   (≥150× noise) gave back 46 wells; held-out plates are 92.5%, but only 68.8%
   of Per-called wells get a call there (weak product);
