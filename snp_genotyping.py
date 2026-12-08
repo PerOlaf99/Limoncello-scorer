@@ -39,6 +39,7 @@ itself left out.  See docs/GENOTYPING_ENGINE.md.
 from __future__ import annotations
 
 import itertools
+import warnings
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
@@ -627,6 +628,7 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
 # allele gets the same number in every well.
 EXTRA_REL = 0.25           # an extra homoduplex is at least this x the well's major one
 EXTRA_GROUP = 0.03         # positions (share of the standard span) closer than this: one allele
+SS_WIDTH = 2.5             # an extra this x wider (FWHM) than the well's Homo2 is single-stranded DNA
 ALLELE_TOL = 0.06          # an extra this close to a template's known allele is that allele (REV3L #668: 0.04 -> 0.06 finds 41 of Per's 49 allele-4 wells, not 34)
 STUTTER_AFTER = (6, 30, 0.4)   # a peak 6-30 scans behind one >= 1/0.4 x taller is its +A stutter
 
@@ -642,8 +644,8 @@ def _extra_alleles(out, placed, ss, ps, known=None):
     the nearest known allele within ``ALLELE_TOL``; one that matches none is
     flagged as a new allele and left out of the genotype.  Without, the
     plate's extras are grouped and numbered 3, 4, ... in migration order."""
-    from scipy.signal import find_peaks
-    found = {}
+    from scipy.signal import find_peaks, peak_widths
+    found, ss_peaks = {}, {}
     for w, row in out.items():
         hits = placed.get(w)
         if not hits or len(hits) < 4 or row["call"] == "no-call" or w not in ss:
@@ -658,7 +660,20 @@ def _extra_alleles(out, placed, ss, ps, known=None):
             continue
         major = max(row["homo1"], row["homo2"]) * sig
         pk, _ = find_peaks(s[lo:hi], prominence=max(5 * sig, EXTRA_REL * major))
-        xs = [(lo + int(i), float(s[lo + int(i)])) for i in pk]
+        # single-stranded DNA (Per): an almost symmetric, broad peak without a
+        # homoduplex's sharp front (and it doesn't move with the temperature)
+        a2 = max(0, int(h2) - 8)
+        h2x = a2 + int(np.argmax(s[a2:int(h2) + 9]))
+        with warnings.catch_warnings():       # a flat Homo2 has no width
+            warnings.simplefilter("ignore")
+            ref = float(peak_widths(s, [h2x], rel_height=0.5)[0][0]) if s[h2x] > 0 else 0.0
+        xs = []
+        for i in pk:
+            x = lo + int(i)
+            if ref > 0 and peak_widths(s, [x], rel_height=0.5)[0][0] >= SS_WIDTH * ref:
+                ss_peaks.setdefault(w, []).append(x)
+                continue
+            xs.append((x, float(s[x])))
         # the +A stutter of Homo2 (or of another extra) is not an allele
         main = [(int(h2), row["homo2"] * sig)]
         keep = []
@@ -711,6 +726,8 @@ def _extra_alleles(out, placed, ss, ps, known=None):
         if new:
             flags.append("homoduplex at " + "/".join(f"{u:.2f}" for u in new)
                          + " of the span matches no known allele")
+        if ss_peaks.get(w):
+            flags.append("single-stranded DNA peak at " + "/".join(str(x) for x in ss_peaks[w]))
         if found.get(w):
             row["extra_pos"] = "/".join(f"{u:.3f}" for u, _ in found[w])
         row["flags"] = ",".join(flags)

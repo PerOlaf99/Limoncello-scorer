@@ -347,3 +347,18 @@ def test_strong_product_is_called_beside_a_stronger_standard():
         assert sum(r["call"] == "no-call" for r in rows.values()) >= 80
     finally:
         sg.PRODUCT_SURE_SIGMA = old
+
+
+def test_broad_single_stranded_peak_is_not_an_allele():
+    """Per: ssDNA is a broad, almost symmetric peak without the sharp front of
+    a homoduplex.  One past Homo2 is flagged, not named allele 3/4."""
+    truth, arrs = _rev3l_plate()
+    t = np.arange(N, dtype=float)
+    col = sg.acgt_index_for_channel(ORDER, 2)
+    rows0 = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
+    w = next(k for k, g in truth.items() if g == "hom2")
+    h1, h2, het1 = (int(x) for x in rows0[w]["std_scans"].split("/")[:3])
+    arrs[w][:, col] += _peak(t, h2 + 0.45 * (het1 - h2), 8000.0, w=20)
+    rows = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
+    assert rows[w]["genotype"] == "2", rows[w]
+    assert "single-stranded DNA" in rows[w]["flags"]

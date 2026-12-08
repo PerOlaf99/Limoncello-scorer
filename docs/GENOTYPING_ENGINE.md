@@ -324,8 +324,23 @@ doesn't mention a standard, but the NED standard is on Ch3 all the same.
   SS is an almost symmetric peak, without a homoduplex's sharp front, that
   doesn't move with the CTCE temperature. Peak shapes do not fit that simply.
   Aligned at the apex, Per's allele-4 peaks are narrow and nearly symmetric,
-  while the recurring peaks rise steeply and tail like Homo2. So there is no
-  shape filter yet.
+  while the recurring peaks rise steeply and tail like Homo2.
+- **Single-stranded DNA** (Per, 2026-12-08, on OY_rs1695_T3_160910 Run02 A11).
+  - **What Per showed:** the sample's homoduplexes (2307, 2403) line up with
+    the IS bands (2316, 2414). They are needle-sharp (FWHM 2.5–3 scans) with
+    a steep front (low scan side) and a tail on the high side. The ssDNA
+    peaks at 2107 and 2363 are broad (FWHM 9–11) and almost symmetric, and
+    have no IS partner.
+  - **The rule:** `_extra_alleles` now drops an extra whose FWHM is at least
+    `SS_WIDTH` (2.5) × the well's Homo2. Such a well is flagged
+    "single-stranded DNA peak at …".
+  - **Effect on #668:** on the ten tuning plates allele 4 matches 44/53 of
+    Per's wells, one fewer (090309 Run02 F07, Per 1/4, becomes 1). The rule
+    removes false 4s in 050309 Run04 B03 and 060309 Run01 G04.
+  - **The recurring G04/C04 extras are not ssDNA by this test:** they are as
+    narrow as Homo2 (0.9–1.2×). A sharp product in the same well positions on
+    plates of different samples suggests something in the PCR setup, such as
+    contamination in those positions. To check with Per.
 - **F02 on 090309 Run01** ("2/3?", the only allele 3 in the key) was left
   unmarked by Per: its product peaks are not where he expects them.
 - **The September 2011 plates** (T1–T10, OY1–14, N1–N10) hold most of Per's
@@ -337,14 +352,14 @@ notation, over the wells both called; with the product rescue):
 | Template | Plates | Genotypes agree | Engine no-call |
 |---|---|---|---|
 | REV3L_672 | 100309 Run03–06 | 321/328 = 97.9% | 29 |
-| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 801/846 = 94.7% | 34 |
+| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 800/846 = 94.6% | 34 |
 
-For #668, allele 4 matches in 45/53 of Per's allele-4 wells, with 12 false 4s.
+For #668, allele 4 matches in 44/53 of Per's allele-4 wells, with 12 false 4s (ssDNA rule included).
 Before the rescue the figures were 320/327 and 772/814; allele 4 was 41/49,
 with 11 false.
 
 **Plates outside the tuning** (050309 Run04, 130309 Run07, 120309 Run02, 120309
-Run08): genotypes agree on 223/241 = 92.5%. Of the 324 wells Per called there,
+Run08): genotypes agree on 224/241 = 92.9%. Of the 324 wells Per called there,
 74.4% get a call and 68.8% get a matching call. The rest have weak product
 (under 40× noise, or under 2× the standard and 150× noise).
 - **Placement against Per's marks** (QC agent, 2026-12-08): 11 of the 56
