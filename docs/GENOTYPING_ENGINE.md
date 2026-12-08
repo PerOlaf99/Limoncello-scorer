@@ -267,8 +267,13 @@ A homoduplex of at least 150× noise counts as product whatever the standard's
 height (`PRODUCT_SURE_SIGMA`, added 2026-12-08). The QC agent found that the 2×
 rule threw out wells with plenty of product on plates with a strong standard.
 On 110309 Run05 the tallest crosstalk "product" is 106× noise, so that plate
-stays as it was. Over 18 REV3L plates the rescue gave back 46 wells, 41 of
-them as Per calls them. Lowering the 2× itself did not help: at 1×, the held-out
+stays as it was. Over 18 REV3L plates the rescue gave back 47 wells: 41 agree
+with Per, 5 differ, and Per left 1 uncalled. That is 89%, below the usual 94%.
+- **Margin:** 106 against 150 is only 1.4×, with one negative plate.
+- **Template:** that safety holds only with the right template. Run with
+  REV3L_668, 110309 Run05 gets 28 calls whatever the threshold.
+- **No natural cut:** agreement is flat from 110× to ∞; the threshold trades
+  coverage against that risk. Lowering the 2× itself did not help: at 1×, the held-out
 plates fell from 93.0% to 91.3% and Run05 gained false calls.
 
 **Alleles beyond Homo2.** Per numbers the alleles in migration order: 1 =
@@ -339,9 +344,17 @@ Before the rescue the figures were 320/327 and 772/814; allele 4 was 41/49,
 with 11 false.
 
 **Plates outside the tuning** (050309 Run04, 130309 Run07, 120309 Run02, 120309
-Run08): genotypes agree on 223/241 = 92.5%. Only 68.8% of the wells Per called
-get a call, though. The rest have weak product (under 40× noise, or under 2× the
-standard and 150× noise).
+Run08): genotypes agree on 223/241 = 92.5%. Of the 324 wells Per called there,
+74.4% get a call and 68.8% get a matching call. The rest have weak product
+(under 40× noise, or under 2× the standard and 150× noise).
+- **Placement against Per's marks** (QC agent, 2026-12-08): 11 of the 56
+  marked wells have a band more than 3 scans off.
+  - 100309 Run03 D11; Run04 F02, F03, D11, B01, B02;
+  - 090309 Run01 A11, A12, B10, F12 (48–133 scans, a whole band) and G04.
+
+  The template rounds count 22/28 #672 wells within 3 scans, not 23/28.
+  B10 on 050309 Run06 shows the same fault: Homo1 on a small Ch3 peak (~2730)
+  instead of the big one (~2810).
 - An independent QC agent (`.claude/agents/genotyping-qc.md`, local)
   reproduced the counts. Refitting the allele-4 centre while holding each plate
   out gives 94.5%.
