@@ -263,6 +263,14 @@ crosstalk into Ch2 on a plate with no product (110309 Run05) reads as a het at
 both bands: 43 hets before the check, 5 after. It is not applied to the voted OY
 plates, whose strong standard would drop good wells (94.8% → 84.3%).
 
+A homoduplex of at least 150× noise counts as product whatever the standard's
+height (`PRODUCT_SURE_SIGMA`, added 2026-12-08). The QC agent found that the 2×
+rule threw out wells with plenty of product on plates with a strong standard.
+On 110309 Run05 the tallest crosstalk "product" is 106× noise, so that plate
+stays as it was. Over 18 REV3L plates the rescue gave back 46 wells, 41 of
+them as Per calls them. Lowering the 2× itself did not help: at 1×, the held-out
+plates fell from 93.0% to 91.3% and Run05 gained false calls.
+
 **Alleles beyond Homo2.** Per numbers the alleles in migration order: 1 =
 Homo1, 2 = Homo2, 3 = the next homoduplex, 4 the one after that. That
 numbering belongs to the *assay*, not the plate. Allele 4 is the second
@@ -304,22 +312,44 @@ doesn't mention a standard, but the NED standard is on Ch3 all the same.
 
   Two parameters were set on these same ten plates, and only 090309 Run01
   supplied the marks.
-- **Four of the false 4s** recur in one well on two runs that hold different
-  samples: G04 on 060309 Run02 and Run03, and C04 on 090309 Run03 and Run04.
-  A peak at the allele-4 position in the same capillary whatever the sample
-  suggests a capillary artefact, not an allele. To check with Per.
+- **False 4s recur in four capillaries.** 14 of the 30 extra peaks near the
+  allele-4 position, in wells Per didn't call 4, are in G04 (5 runs), F03 (4),
+  C04 (3) and D04 (2, plus one on 100309 Run06), whatever the sample; Per wrote
+  "? SS" (single-stranded DNA) beside G04 on 060309 Run2. By Per's description
+  SS is an almost symmetric peak, without a homoduplex's sharp front, that
+  doesn't move with the CTCE temperature. Peak shapes do not fit that simply.
+  Aligned at the apex, Per's allele-4 peaks are narrow and nearly symmetric,
+  while the recurring peaks rise steeply and tail like Homo2. So there is no
+  shape filter yet.
 - **F02 on 090309 Run01** ("2/3?", the only allele 3 in the key) was left
   unmarked by Per: its product peaks are not where he expects them.
 - **The September 2011 plates** (T1–T10, OY1–14, N1–N10) hold most of Per's
   allele-4 calls, but their runs are on none of the mounted disks.
 
 **Result** (`tools/genotyping_qc/benchmark_rev3l.py`; genotypes in Per's
-notation, over the wells both called):
+notation, over the wells both called; with the product rescue):
 
 | Template | Plates | Genotypes agree | Engine no-call |
 |---|---|---|---|
-| REV3L_672 | 100309 Run03–06 | 320/327 = 97.9% | 30 |
-| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 772/814 = 94.8% | 66 |
+| REV3L_672 | 100309 Run03–06 | 321/328 = 97.9% | 29 |
+| REV3L_668 | 050309 Run05–06, 060309 Run01–04, 090309 Run01–04 | 801/846 = 94.7% | 34 |
+
+For #668, allele 4 matches in 45/53 of Per's allele-4 wells, with 12 false 4s.
+Before the rescue the figures were 320/327 and 772/814; allele 4 was 41/49,
+with 11 false.
+
+**Plates outside the tuning** (050309 Run04, 130309 Run07, 120309 Run02, 120309
+Run08): genotypes agree on 223/241 = 92.5%. Only 68.8% of the wells Per called
+get a call, though. The rest have weak product (under 40× noise, or under 2× the
+standard and 150× noise).
+- An independent QC agent (`.claude/agents/genotyping-qc.md`, local)
+  reproduced the counts. Refitting the allele-4 centre while holding each plate
+  out gives 94.5%.
+- Per scored 120309 Run08 twice (sheets 2203 p43 and p45), and the two sheets
+  agree on 95% of the wells both call: about the ceiling.
+- The other REV3L primer pairs with runs on disk (#638, #670, #678, #686, #688,
+  #690, #694) carry no standard: Ch3 shows only crosstalk copies of Ch2, and the
+  engine reports "no internal standard found".
 
 The REV3L_672 total was 321/326 (98.5%) on calls. As genotypes it is 320/327:
 one false allele 4 on Run06 now counts. Run03 and Run04 supplied the

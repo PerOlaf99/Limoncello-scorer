@@ -37,9 +37,13 @@ ladder, so new alleles or mutants show up as new positions. Later the same day, 
 template REV3L_668, with allele 4 on its ladder at 0.62 of the span: genotypes
 agree on 94.8% of wells over ten plates, and 41/49 of Per's allele-4 wells
 match. Open:
-- 11 false allele-4 calls, four of them repeating in one capillary across two
-  runs with different samples (G04 on 060309 Run02/03, C04 on 090309 Run03/04):
-  an artefact? Ask Per;
+- false allele-4 calls recur in wells G04/F03/C04/D04 across runs. Per: "SS"
+  means single-stranded DNA, a symmetric peak without a sharp front that doesn't
+  move with temperature. The shapes don't separate yet (see
+  GENOTYPING_ENGINE.md);
+- 2026-12-08: a QC agent's double check confirmed the counts. A product rescue
+  (≥150× noise) gave back 46 wells; held-out plates are 92.5%, but only 68.8%
+  of Per-called wells get a call there (weak product);
 - the September 2011 plates (most allele-4 calls) are missing from the disks;
 - `tests/test_view_controls.py::test_shift_drag_slides_one_graph` is flaky
   (fails on unchanged code too, perhaps with other Limoncello windows open);

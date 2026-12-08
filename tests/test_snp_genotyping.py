@@ -327,3 +327,23 @@ def test_known_allele_is_named_from_the_templates_ladder():
             assert rows_at[w]["genotype"] == "2/4", rows_at[w]
             assert rows_off[w]["genotype"] == "2", rows_off[w]
             assert "matches no known allele" in rows_off[w]["flags"]
+
+
+def test_strong_product_is_called_beside_a_stronger_standard():
+    """A plate with a very strong standard: product clearly there (far over
+    PRODUCT_SURE_SIGMA x noise) but under twice the standard's band is still
+    called; without the rescue it would be "no product"."""
+    rng = np.random.default_rng(7)
+    gts = ["hom2"] * 60 + ["het"] * 36
+    wells = [f"{r}{c:02d}" for c in range(1, 13) for r in "ABCDEFGH"]
+    arrs = {w: _rev3l_well(rng, g, product=8000.0, std_h=6000.0) for w, g in zip(wells, gts)}
+    rows = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
+    got = [rows[w]["call"] == g for w, g in zip(wells, gts)]
+    assert sum(got) >= 90, [rows[w]["reason"] for w in wells if rows[w]["call"] == "no-call"][:3]
+    old = sg.PRODUCT_SURE_SIGMA
+    try:
+        sg.PRODUCT_SURE_SIGMA = float("inf")
+        rows = sg.genotype_plate(arrs, ORDER, template="REV3L_672")
+        assert sum(r["call"] == "no-call" for r in rows.values()) >= 80
+    finally:
+        sg.PRODUCT_SURE_SIGMA = old

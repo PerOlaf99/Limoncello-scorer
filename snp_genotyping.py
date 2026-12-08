@@ -85,6 +85,7 @@ MINOR_WITH_HET = 0.05      # minor homoduplex share that counts with heteroduple
 HET_SHARE = 0.20           # heteroduplex band vs the stronger homoduplex
 TWO_HOMS = 0.40            # minor/major homoduplex: two alleles on its own
 PRODUCT_OVER_STD = 2.0     # template assays: stronger homoduplex under this x the standard's band
+PRODUCT_SURE_SIGMA = 150.0  # ...unless it is at least this x noise (110309Run05, STD only: max 106)
                            # -> no call (not on the voted OY plates, whose strong standard would
                            # drop good wells: benchmark 94.8% -> 84.3%)
 AI_BELOW = 0.33            # a het with minor/major below this is flagged AI
@@ -593,10 +594,11 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
             y = chans[w][0]
             std_h = max(float(y[max(0, b - 3):b + 4].max()) for b in hits[:2]) / noise_sigma(y)
             if tpl is not None and call != "no-call" and PRODUCT_OVER_STD and \
-                    max(wc.homo1, wc.homo2) < PRODUCT_OVER_STD * std_h:
+                    max(wc.homo1, wc.homo2) < min(PRODUCT_OVER_STD * std_h, PRODUCT_SURE_SIGMA):
                 call, frac2, flags = "no-call", float("nan"), []
                 reason = (f"no product: strongest homoduplex {max(wc.homo1, wc.homo2):.0f}x noise, "
-                          f"under {PRODUCT_OVER_STD:g}x the standard's band ({std_h:.0f}x)")
+                          f"under {PRODUCT_OVER_STD:g}x the standard's band ({std_h:.0f}x) "
+                          f"and under {PRODUCT_SURE_SIGMA:g}x noise")
             rel = strength.get(w, 0.0) / plate_std if plate_std > 0 else 0.0
             wc.std_rel = rel
             if rel < STD_ABSENT_REL:
