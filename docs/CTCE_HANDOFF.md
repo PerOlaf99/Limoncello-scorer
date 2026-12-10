@@ -3,6 +3,75 @@
 State of the CTCE species work (`ctce.py`, CTCE window in `sequence_analyzer.py`).
 Everything is on `main`.
 
+## 2026-12-10: GUI modernisation (where to pick up)
+
+Three review agents went through the GUI (layout, controls, features). The
+screenshots stayed on the work PC (scratchpad). Their verdict:
+- the core is good and stays: the plot mouse handling, the list beside the
+  stacked traces, the plate map and the standard-aligned overlay;
+- it looked old because of the styling and controls around that core, and
+  because the newer engine work is reachable from scripts only;
+- stay with Tkinter: a move to Qt means rewriting about 7,800 lines for one
+  user.
+
+**Step 1 is done** (`e3628e5`, tests in `tests/test_gui_basics.py`):
+- confirmations before Clear folders, Clear picks in all wells and Forget
+  learned standard;
+- shortcuts: Ctrl+O/S/Shift+S/E/P/Q, F5, F10 and Alt+letter for the menus,
+  shown in the menus and in Help ▸ Keyboard shortcuts;
+- toolbars wrap onto a second row on narrow windows (`_wrap_toolbar`);
+- slimmer look:
+  - a small lime tag in the menu row instead of the tall banner;
+  - a white sample list with a lime selection;
+  - the empty view says what to do next; the photo is optional
+    (View ▸ Photo behind the empty view);
+- tour interval in seconds everywhere; plot text 8/7 pt; the figure uses the
+  screen's dpi.
+
+Not done in step 1:
+- **the modern theme `sv-ttk`.** Installing it was not allowed from the agent.
+  To try it, run `.venv/bin/pip install sv-ttk`; then add it as an opt-in
+  View option, not the default, because some widgets are still classic Tk.
+- **a test that already failed before step 1:**
+  `tests/test_view_controls.py::test_more_selected_than_graphs_is_said_not_hidden`
+  fails on the old code too ("showing 2 of 4" vs "2 of 6 files"). Look at it.
+- **the Graphs spinbox can jump** (1 → 12 seen by a reviewer); not reproduced
+  yet.
+
+Run the GUI tests headless so no windows open:
+`xvfb-run -a -s "-screen 0 1920x1080x24" .venv/bin/python -m pytest -q`
+(deselect the two flaky drag tests in `test_view_controls.py`).
+
+Next steps, in order:
+2. **One result set.** Today Auto genotyping (`genotyping.auto_genotype`) and
+   View ▸ Plate overlay (`snp_genotyping.genotype_plate`) are separate engines:
+   the overlay's calls never reach the table, plate map or export.
+   - Add a "Genotype plate" command with an assay picker (template REV3L_672 or
+     REV3L_668, channels, dye matrix) feeding the table, plate map, overlay and
+     export; manual edits sit on top.
+   - Show calls as "2/4": `scorer.CALLS` cannot hold alleles 3 and 4 yet.
+   - Keep an edit history: the engine call, Per's edit, the time, a note, and
+     "revert".
+   - Dock the plate map in the left sidebar, with flag and edited-well marks.
+3. **Review.**
+   - A review queue (no-call, flagged, disagrees with the key), with J/K for
+     next/previous and number keys to set a call.
+   - Answer-key comparison in the GUI (✓/✗ column, agreement %).
+   - A right-click menu on peaks (pick, remove, mark as IS, align) to replace
+     "hold R + click".
+   - Undo/redo for everything, plus zoom Back/Forward.
+4. **Scale.**
+   - A project file with autosave.
+   - Long jobs in a background thread with a progress bar and Cancel, and
+     toasts or the status bar instead of the 63 message boxes.
+   - Batch runs over many folders.
+   - A one-button HTML/PDF plate report.
+
+Later ideas:
+- a review queue ranked by how likely Per is to change a call, learned from
+  his corrections; it ranks, never accepts on its own;
+- shareable interactive HTML reports.
+
 ## 2026-12-10: where to pick up (REV3L)
 
 State: `d5f694b` and later. #672 98.5%, #668 96.5% (0 false 4s), held-out 93.5%;
