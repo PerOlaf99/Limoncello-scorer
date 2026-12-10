@@ -3,6 +3,34 @@
 State of the CTCE species work (`ctce.py`, CTCE window in `sequence_analyzer.py`).
 Everything is on `main`.
 
+## 2026-12-10: where to pick up (REV3L)
+
+State: `d5f694b` and later. #672 98.5%, #668 96.5% (0 false 4s), held-out 93.5%;
+Per's IS marks 50/56 within 3 scans. Details: `docs/GENOTYPING_ENGINE.md`
+("Placement fix", "The heteroduplex rule").
+
+Not in the repo:
+- answer keys and Per's re-check are on the NVMe disk,
+  `limoncello-data/answer_keys/` (`rev3l_genotypes.csv`,
+  `rev3l_recheck_20261208.csv`, `..._ch2_peaks.csv`);
+- the raw runs are on the same disk, under `Backup MegaBACE/.../DataVr/`;
+- the QC agent's role file `.claude/agents/genotyping-qc.md` is local only
+  (`.claude/` is gitignored).
+
+Benchmarks: `PYTHONPATH=. .venv/bin/python tools/genotyping_qc/benchmark_rev3l.py`
+(about 10 min) and `tools/genotyping_qc/benchmark_snp.py` (OY, 94.8%). Both need the disk.
+
+Next, in order:
+1. Find out why 090309 Run01 B10 and F12 (Per: 2/4) are called 2, now that
+   their standards are placed right.
+2. Raise `HET_MIN_SIGMA` (20 gave 0 false 4s in-sample) and narrow the 1/4
+   windows. Judge on the held-out plates only (050309 Run04, 130309 Run07).
+3. Re-run the QC agent on the placement fix.
+4. Ask Per:
+   - where the September 2011 #668 runs are;
+   - whether he can mark 2–3 wells on an unused #668 plate;
+   - about the recurring ssDNA in wells G04/F03/C04/D04 (a PCR-setup issue?).
+
 ## 2026-12-07: mutant-fraction engines scored; REV3L genotyping
 
 **MF harness** (`tools/genotyping_qc/mf_harness.py`, 96 plates, tumour + testis
