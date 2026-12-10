@@ -333,6 +333,59 @@ def _pad_total(v) -> int:
     return int(sum(parts)) if len(parts) > 1 else int(2 * parts[0])
 
 
+# ------------------------------------------------------------ genotypes
+# One vocabulary for every view: the call (hom-1 / hom-2 / het / no-call, the
+# scorer's) and the genotype in allele numbers ("1", "2", "1/2", "2/4"), which
+# the template engine gives when an assay has alleles past Homo2 (REV3L #668).
+GENOTYPE_CHOICES = ("1", "2", "1/2", "2/4", "1/4", "4", "2/3", "3")
+_SNP_CALL = {"hom1": "hom-1", "hom2": "hom-2", "het": "het", "no-call": "no-call"}
+
+
+def genotype_of(row) -> str:
+    """A row's genotype in allele numbers, '' for no call."""
+    g = str((row or {}).get("genotype") or "").strip()
+    if g:
+        return g
+    c = str((row or {}).get("call") or "").lower().replace("_", "-")
+    return {"hom-1": "1", "hom1": "1", "hom-2": "2", "hom2": "2",
+            "het": "1/2"}.get(c, "")
+
+
+def call_for_genotype(g: str) -> str:
+    """The call that goes with genotype *g* ("2/4" -> het, "2" -> hom-2)."""
+    alleles = [a for a in str(g).replace(" ", "").split("/") if a]
+    if len(alleles) == 2 and alleles[0] != alleles[1]:
+        return "het"
+    if alleles and alleles[0] in ("1", "2"):
+        return f"hom-{alleles[0]}"
+    return "hom-major" if alleles else "no-call"
+
+
+def is_genotype(text: str) -> bool:
+    return bool(re.fullmatch(r"\d+(/\d+)?", str(text).replace(" ", "")))
+
+
+def snp_table_row(row: dict, run: str, assay: str, is_ch: int, sa_ch: int) -> dict:
+    """A :func:`snp_genotyping.genotype_plate` row in the table's shape."""
+    het = [float(h) for h in str(row.get("hetero") or "").split("/") if h.strip()]
+    out = {"run": run, "well": row.get("well", ""),
+           "call": _SNP_CALL.get(row.get("call"), row.get("call") or "no-call"),
+           "genotype": row.get("genotype") or "",
+           "frac": float(row.get("frac2") or 0.0),
+           "hom1": float(row.get("homo1") or 0.0), "hom2": float(row.get("homo2") or 0.0),
+           "het1": het[0] if het else 0.0, "het2": het[1] if len(het) > 1 else 0.0,
+           "std_scans": row.get("std_scans") or "", "flags": row.get("flags") or "",
+           "reason": row.get("reason") or "", "engine": "snp", "assay": assay,
+           "std_source": "template" if assay != "plate vote" else "plate vote",
+           "is_channel": is_ch, "sample_channel": sa_ch}
+    if not out["genotype"] and out["call"] != "no-call":
+        out["genotype"] = genotype_of(out)
+    for k in ("extra", "extra_pos", "std_rel"):
+        if row.get(k) not in (None, ""):
+            out[k] = row[k]
+    return out
+
+
 WRAP_MARGIN = 40      # px kept free at a toolbar's end (widths are estimates)
 
 
@@ -454,6 +507,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                           (("<Control-S>",), self.save_figure),
                           (("<Control-e>", "<Control-E>"), self.export_peaks),
                           (("<Control-p>", "<Control-P>"), self.show_plate_map),
+                          (("<Control-g>", "<Control-G>"), self.genotype_plate_dialog),
                           (("<Control-q>", "<Control-Q>"), self._on_close),
                           (("<F5>",), self.redraw)):
             for k in keys:
@@ -782,7 +836,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
     SHORTCUTS = (
         ("Add data folder", "Ctrl+O"), ("Save the table in use", "Ctrl+S"),
         ("Save graph image", "Ctrl+Shift+S"), ("Export peak table", "Ctrl+E"),
-        ("Plate map", "Ctrl+P"), ("Quit", "Ctrl+Q"), ("Open the menus", "F10 or Alt+letter"),
+        ("Plate map", "Ctrl+P"), ("Genotype plate", "Ctrl+G"), ("Quit", "Ctrl+Q"), ("Open the menus", "F10 or Alt+letter"),
         ("User manual", "F1"), ("Redraw", "F5"), ("Full screen", "F11"),
         ("Next / previous page of graphs", "PgDn / PgUp, ↓ / ↑"),
         ("Start / stop the tour", "Space (in the Samples list)"),
@@ -1017,6 +1071,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         auto_m.add_command(label="Forget learned standard…",
                            command=lambda: self.forget_plate_model(confirm=True))
         auto_m.add_separator()
+        auto_m.add_command(label="Genotype plate (SNP engine)…",
+                           command=self.genotype_plate_dialog, accelerator="Ctrl+G")
         auto_m.add_command(label="Auto-genotype sample window…",
                            command=self.auto_genotype_wells)
         auto_m.add_command(label="Channel roles (standard / sample)…",
@@ -4527,6 +4583,174 @@ class LimoncelloAnalyzerApp(tk.Tk):
             f"Auto-genotyped {len(self._auto_rows)} wells "
             f"(standard Ch{is_c}, sample Ch{sa_c}): {summary}.{note}")
         self.redraw()
+
+    # ------------------------------------------------- one engine, one result
+    def genotype_plate_runs(self, runs, assay="plate vote", is_ch=None, sa_ch=None,
+                            matrix=None):
+        """Genotype whole runs with the SNP engine
+        (:func:`snp_genotyping.genotype_plate`) and make its rows the result
+        set every view reads: the table, the plate map, the overlay, Save.
+
+        *assay* is "plate vote" (the standard found by the plate's own
+        agreement) or a template name in ``ctce_standard.TEMPLATES`` (REV3L
+        #668/#672...), which also names alleles past Homo2 ("2/4").  A well
+        the operator corrected keeps the correction: the new engine call is
+        recorded beside it, not over it."""
+        import snp_genotyping as sg
+        import ctce_standard as cs
+        tpl = None if assay == "plate vote" else cs.TEMPLATES[assay]
+        if tpl is not None and tpl.channels:
+            is_ch = is_ch or tpl.channels[0]
+            sa_ch = sa_ch or tpl.channels[1]
+        self._snp_rows = getattr(self, "_snp_rows", {})
+        new_rows = []
+        for run in runs:
+            files = self._plate_files(run)
+            docs = {}
+            for i, (rc, path) in enumerate(sorted(files.items())):
+                if i % 12 == 0:
+                    self.status_var.set(f"Genotype plate: loading {run} "
+                                        f"({i + 1}/{len(files)})…")
+                    self.update_idletasks()
+                try:
+                    docs[path.stem] = self._ensure_doc(path)
+                except Exception:                          # noqa: BLE001
+                    continue
+            if not docs:
+                continue
+            self.status_var.set(f"Genotype plate: calling {run}…")
+            self.update_idletasks()
+            order = self._doc_order(next(iter(docs.values())))
+            raw = sg.genotype_plate(docs, base_order=order, is_channel=is_ch,
+                                    sample_channel=sa_ch, run_name=run,
+                                    matrix=matrix, template=assay if tpl else None)
+            self._snp_rows[run] = raw
+            for w in sorted(raw):
+                new_rows.append(snp_table_row(raw[w], run, assay, is_ch or 0, sa_ch or 0))
+        kept = self._keep_edits(new_rows)
+        done = {r["run"] for r in new_rows}
+        self._auto_rows = [r for r in self._auto_rows if r.get("run") not in done] + new_rows
+        self._library_store_results([r for r in new_rows if not r.get("edited")])
+        self._library_store_results([r for r in new_rows if r.get("edited")],
+                                    label_source="edited")
+        if getattr(self, "_auto_tree", None) is None:
+            self._build_auto_table()
+        else:
+            self._sync_geno_table()
+        counts = {}
+        for r in new_rows:
+            g = genotype_of(r) or "no-call"
+            counts[g] = counts.get(g, 0) + 1
+        summary = ", ".join(f"{n}× {g}" for g, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+        self.status_var.set(
+            f"Genotyped {len(new_rows)} wells in {len(done)} run(s) ({assay}): {summary}"
+            + (f"; {kept} corrected well(s) kept your call" if kept else ""))
+        self.redraw()
+        return new_rows
+
+    def _keep_edits(self, new_rows):
+        """Carry the operator's corrections onto freshly genotyped rows.  The
+        engine's new answer is kept beside the correction (``engine_call``,
+        ``engine_genotype``), so a later Revert goes to what it says now."""
+        kept = 0
+        for r in new_rows:
+            old = None
+            for x in self._auto_rows:
+                if (x.get("run"), x.get("well")) == (r["run"], r["well"]):
+                    old = x
+            if old is None:
+                old = ((self._library_wells(r["run"]) or {}).get(r["well"]) or {}).get("result")
+            if not old or not (old.get("edited") or old.get("label_source") == "edited"):
+                continue
+            r["engine_call"], r["engine_genotype"] = r["call"], genotype_of(r)
+            r["call"], r["genotype"] = old.get("call", r["call"]), genotype_of(old)
+            r["history"] = list(old.get("history") or [])
+            r["edited"] = True
+            kept += 1
+        return kept
+
+    def genotype_plate_dialog(self):
+        """Auto genotyping ▸ Genotype plate…: pick runs and the assay."""
+        import ctce_standard as cs
+        runs = self._plate_runs()
+        if not runs:
+            messagebox.showinfo("Genotype plate", "Add a data folder first.")
+            return None
+        win = tk.Toplevel(self)
+        win.title("Genotype plate")
+        win.transient(self)
+        frm = ttk.Frame(win, padding=12)
+        frm.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(frm, text="Runs").grid(row=0, column=0, sticky="nw")
+        lb = tk.Listbox(frm, selectmode=tk.EXTENDED, height=min(8, len(runs)),
+                        exportselection=False, width=40)
+        for r in runs:
+            lb.insert(tk.END, r)
+        active = {p.parent.name for p in (self.selected or [])} or {runs[0]}
+        for i, r in enumerate(runs):
+            if r in active:
+                lb.selection_set(i)
+        lb.grid(row=0, column=1, columnspan=3, sticky="ew", pady=(0, 8))
+        prefs = mark_library.load_prefs()
+        assays = ["plate vote"] + list(cs.TEMPLATES)
+        assay = tk.StringVar(value=prefs.get("snp_assay") if prefs.get("snp_assay") in assays
+                             else "plate vote")
+        ttk.Label(frm, text="Assay").grid(row=1, column=0, sticky="w")
+        acb = ttk.Combobox(frm, textvariable=assay, values=assays, state="readonly", width=16)
+        acb.grid(row=1, column=1, sticky="w")
+        note = ttk.Label(frm, foreground="#555", wraplength=360, justify=tk.LEFT)
+        note.grid(row=2, column=1, columnspan=3, sticky="w", pady=(2, 8))
+        chans = ["auto", "1", "2", "3", "4"]
+        is_v, sa_v = tk.StringVar(value="auto"), tk.StringVar(value="auto")
+        ttk.Label(frm, text="Standard on").grid(row=3, column=0, sticky="w")
+        ttk.Combobox(frm, textvariable=is_v, values=chans, state="readonly",
+                     width=6).grid(row=3, column=1, sticky="w")
+        ttk.Label(frm, text="Sample on").grid(row=3, column=2, sticky="e", padx=(8, 4))
+        ttk.Combobox(frm, textvariable=sa_v, values=chans, state="readonly",
+                     width=6).grid(row=3, column=3, sticky="w")
+        mat = tk.BooleanVar(value=False)
+        ttk.Checkbutton(frm, text="Remove dye overlap (the plate's own matrix)",
+                        variable=mat).grid(row=4, column=1, columnspan=3, sticky="w", pady=(8, 0))
+
+        def on_assay(_e=None):
+            a = assay.get()
+            if a == "plate vote":
+                note.configure(text="The standard is found by the plate's own wells "
+                                    "agreeing on its spacing.")
+                is_v.set("auto"), sa_v.set("auto")
+            else:
+                t = cs.TEMPLATES[a]
+                extra = ", ".join(n for n, _ in t.alleles)
+                note.configure(text=f"Template {a}: band proportions from marked wells"
+                               + (f"; names allele {extra} past Homo2" if extra else "") + ".")
+                if t.channels:
+                    is_v.set(str(t.channels[0])), sa_v.set(str(t.channels[1]))
+        acb.bind("<<ComboboxSelected>>", on_assay)
+        on_assay()
+        result = {}
+
+        def go(_e=None):
+            picked = [runs[i] for i in lb.curselection()]
+            if not picked:
+                return
+            prefs = mark_library.load_prefs()
+            prefs["snp_assay"] = assay.get()
+            mark_library.save_prefs(prefs)
+            result["runs"] = picked
+            win.destroy()
+            result["rows"] = self.genotype_plate_runs(
+                picked, assay.get(),
+                None if is_v.get() == "auto" else int(is_v.get()),
+                None if sa_v.get() == "auto" else int(sa_v.get()),
+                "peaks" if mat.get() else None)
+        btns = ttk.Frame(frm)
+        btns.grid(row=5, column=0, columnspan=4, sticky="e", pady=(12, 0))
+        ttk.Button(btns, text="Genotype", command=go).pack(side=tk.RIGHT)
+        ttk.Button(btns, text="Cancel", command=win.destroy).pack(side=tk.RIGHT, padx=6)
+        win.bind("<Return>", go)
+        win.bind("<Escape>", lambda e: win.destroy())
+        win._go = go
+        return win
 
     def _build_auto_table(self):
         """The genotyping table under the graphs.
