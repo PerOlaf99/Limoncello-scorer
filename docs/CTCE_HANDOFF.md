@@ -5,6 +5,12 @@ Everything is on `main`.
 
 ## 2026-12-10: GUI modernisation (where to pick up)
 
+**Start here at home: `docs/GUI_REVIEW.md`.** It has the three reviewers'
+full reports, screenshots in `docs/gui_review/`, the status table and the
+step-2 to-do list. Step 2 is started on branch **`gui-step2-wip`**:
+`git fetch && git switch gui-step2-wip`. It is not tested and not merged;
+`main` has step 1 only.
+
 Three review agents went through the GUI (layout, controls, features). The
 screenshots stayed on the work PC (scratchpad). Their verdict:
 - the core is good and stays: the plot mouse handling, the list beside the
