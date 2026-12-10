@@ -28,13 +28,13 @@ The full user manual, with quick starts for each job, is in the app:
 | Pan/zoom | Wheel on the graphs zooms at the cursor (Ctrl: Y, Shift: pan), drag zooms a box, middle-drag pans; Zoom −/+ and a scan-range box; right-click/double-click/Home resets |
 | Y scaling | Shared or each graph its own; Fit Y to view |
 | Align graphs to each other | Shift+drag a graph, Alt+←/→ nudge, ⇄ Align (cross-correlation in view, or on the internal standard with stretch); display only — true scans kept |
-| Random background pictures | Yes — `Background*.jpg` / `BG*.jpg` beside the app |
+| Random background pictures | Optional — View → Photo behind the empty view; `Background*.jpg` / `BG*.jpg` beside the app |
 | Export FASTA / CSV / trace text | Yes |
 | Save graph image (PNG/PDF/SVG) | Yes — File → Save graph image… |
 | Save/load settings JSON | Yes |
 | Run comments (per-file, Stored beside the data) | Yes — Comments menu |
 | Run info panel | Yes — Comments menu |
-| Undo a mistaken base call (clear overlay) | Yes — Base calling → Clear base calls (undo) |
+| Undo a mistaken base call (clear overlay) | Yes — Base calling → Remove base calls |
 | Sequencing trace (ESD peaks) view | Yes — Base calling menu + View menu |
 | Genotyping — manual peak picking (click/area, +A tagging, CTC-CE duplex internal standard, CSV/Excel/JSON export for ML) | Yes — Manual genotyping menu |
 | Fragments/alleles used for ML training library | Built by manual picks (with or without internal standard) |
@@ -112,7 +112,7 @@ To try it immediately: **File → Add data folder** →
 1. **File → Add data folder** → select a directory of `.rsd` files (add more folders if needed).
 2. Select one or more wells in the list; set **Graphs** in the view bar above the plots.
 3. Choose **View** (raw / processed / called / ESD peaks / wrap).
-4. Pick a **basecaller version**; rarely-needed tuning lives in **Base calling → ⚙ Basecall settings…** → *Apply + redraw* or *Basecall selected*. Ran the call on fragment/genotyping data by mistake? **Base calling → Clear base calls (undo)**.
+4. Pick a **basecaller version**; rarely-needed tuning lives in **Base calling → ⚙ Basecall settings…** → *Apply + redraw* or *Basecall selected*. Ran the call on fragment/genotyping data by mistake? **Base calling → Remove base calls**.
 5. Inspect sequence pane; **File → Export sequence (FASTA)** for BLAST.
 
 ## Navigating the plot
@@ -153,8 +153,10 @@ To try it immediately: **File → Add data folder** →
 - The table under the graphs (genotyping calls, picked peaks or the called
   sequence) sits on a **draggable divider**; it is hidden when the wells on
   screen have nothing for it (**View → Always show table under graphs** keeps it).
-- With no well selected, the empty plot area shows a randomly chosen picture
-  from `Background*.jpg` / `BG*.jpg` in this folder (a new one each redraw).
+- With no well selected, the empty plot area says what to do next (add a
+  folder, list a run, select wells). **View → Photo behind the empty view**
+  shows a randomly chosen picture from `Background*.jpg` / `BG*.jpg` in this
+  folder instead (off by default; remembered).
 - **File → Save graph image…** writes the current plot area to PNG/PDF/SVG.
   The old matplotlib toolbar was removed in favour of these controls.
 
@@ -300,7 +302,7 @@ call, so the electropherogram stays clean; re-enable it under
 
 If a sequence base call was run on genotyping/fragment data by mistake (the
 letters, peak marks and quality curve look confusing), undo it with
-**Base calling → Clear base calls (undo)**. Only the in-memory view is reset;
+**Base calling → Remove base calls**. Only the in-memory view is reset;
 the `.rsd`/`.scf` data files are never modified.
 
 The **Manual genotyping** menu (between *Base calling* and *Auto
@@ -316,7 +318,7 @@ returns to plain viewing. **Peak picking is built from scratch:**
 - Show several wells at once with **Graphs** in the view bar (4–6 at a time
   works well), zoom in with the mouse wheel or a Ctrl+drag box, and click
   each peak on its own subplot. Then move the batch onward —
-  **Manual genotyping → Next batch / Previous batch** (or ↓ / ↑) page by the
+  **Manual genotyping → Page forward / Page backward** (or ↓ / ↑) page by the
   Graphs count — and
   pick the next wells. The table below accumulates **every well you visited**,
   so you save the whole run in one go.

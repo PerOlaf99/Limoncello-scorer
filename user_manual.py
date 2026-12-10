@@ -55,7 +55,7 @@ New here? Open a folder (File ▸ Add data folder…), click a well in the Sampl
 3. The letters appear on the peaks (View ▸ Base-caller trace (its peaks and letters)) and the sequence in the table under the graphs — use **Show sequence** there if the genotyping table is showing.
 4. File ▸ Export sequence (FASTA)… writes the reads for BLAST.
 • Dye order: sequencing runs declare it in their own files, and that is used automatically (Comments ▸ Run info… shows it). For a run that declares none, the general setting applies (⚙ Basecall settings… → Dye / channel → Base order (instrument); DYEnamic runs are TGCA, ET-primer runs ACTG); Comments ▸ Dye order of this run… overrides it for one run.
-• Called a fragment run by mistake? Base calling ▸ Clear base calls (undo) removes the letters; the data files are never changed."""),
+• Called a fragment run by mistake? Base calling ▸ Remove base calls removes the letters; the data files are never changed."""),
 
     ("Quick start: genotyping (CTC-CE)", """\
 Every CTC-CE well carries an internal standard: four peaks of ONE fragment — two homoduplexes and two heteroduplexes (see Manual genotyping: the internal standard). Genotypes are read from the sample's duplex peaks relative to it.
@@ -82,7 +82,7 @@ Do NOT size CTC-CE runs this way: their internal standard is four conformers of 
 Data folders (top left)
 • Every run found under an added folder is listed here, but its files are not in the Samples list until you open the run: double-click it, or Ctrl/Shift-click several and press Enter or ▼ List files. Opened runs are ticked (✓) and shaded; double-click one again to take its files out.
 • Work on a large project a few runs at a time: open Run01 and Run02, do the work, then the broom (Clear list) and open the next pair.
-• – Remove run takes the selected runs out of Data folders; File ▸ Clear folders empties both lists.
+• – Remove run takes the selected runs out of Data folders; File ▸ Clear folders… empties both lists (it asks first).
 
 Samples / files
 • Each line is one trace, shown as run/file. Click to plot; Ctrl/Shift-click to plot several; Ctrl+A selects them all.
@@ -96,7 +96,7 @@ Samples / files
 ```
 • **Jump/well** filters the list by well, file or run name as you type.
 • – Hide file(s) or the Delete key hides the selected files from the list.
-• ▶ Tour (top bar, next to Align) starts the auto-tour, which pages through the list every so many milliseconds (the box beside it); the button turns into ■ Stop while it runs, and Space starts and stops it too. View ▸ Tour interval sets common speeds.
+• ▶ Tour (top bar, next to Align) starts the auto-tour, which pages through the list every so many seconds (the box beside it); the button turns into ■ Stop while it runs, and Space starts and stops it too. View ▸ Tour interval sets common speeds.
 • Rest the pointer on any button for a moment to see what it does."""),
 
     ("Moving around the graphs", """\
@@ -195,7 +195,7 @@ Dye order — which base each channel carries — is decided per run:
 3. otherwise the general setting: ⚙ Basecall settings… → Dye / channel → Base order (instrument). MegaBACE default ACTG; DYEnamic runs TGCA.
 Comments ▸ Run info… says which of the three applies to the well on screen.
 • Base calling ▸ Sequencing trace (ESD peaks) / Base calling ▸ Processed traces (colour-separated) — the two plot styles, so a call and its picture sit together.
-• Base calling ▸ Clear base calls (undo) — removes letters, peak marks and the quality line (e.g. after calling fragment data by mistake). Data files are never changed.
+• Base calling ▸ Remove base calls — removes letters, peak marks and the quality line (e.g. after calling fragment data by mistake). Data files are never changed.
 
 Callers
 ```
@@ -220,10 +220,10 @@ Two click modes share the main window — the same graphs, zoom, channels and pa
 • Manual genotyping ▸ Mark peaks as standard… — marks the internal standard in every well you picked peaks in: the earlier two picked peaks become HOM1/HOM2, the later two HET1/HET2. An optional fragment length (bp) can be entered. Marks are saved to library/ and seed auto-genotyping.
 • Manual genotyping ▸ Mark IS in all shown wells (also the button in the picking banner) — places the standard in every well on screen from the shape learned by Semi automatic standard…; wells with picks but no mark are marked from their picks. Automatic marks are labelled as such in the table.
 • Manual genotyping ▸ Marked IS wells… — lists the wells that carry a mark, i.e. what the plate will be fitted to.
-• Manual genotyping ▸ Undo last pick / measurement (Ctrl+Z) and Manual genotyping ▸ Clear picks / measurements. To remove one particular peak: hold R and click it (if it was a standard band it is dropped from the standard too). Right-click does NOT remove — it resets the zoom.
+• Manual genotyping ▸ Undo last pick / measurement (Ctrl+Z) and Manual genotyping ▸ Clear picks / measurements in all wells… (it asks first; the picking bar's Clear shown wells clears only the wells on screen). To remove one particular peak: hold R and click it (if it was a standard band it is dropped from the standard too). Right-click does NOT remove — it resets the zoom.
 • Manual genotyping ▸ Tag duplex species for MF… — tags the last-picked position's peaks HOM1/HOM2/HET1/HET2 so the MF column can be filled in (below).
 • Manual genotyping ▸ Save peaks table… — CSV (Excel-ready), .xlsx or JSON; rows grouped by sample and ordered by scan.
-• Manual genotyping ▸ Next batch → / Manual genotyping ▸ ← Previous batch — page by the Graphs count (same as ↓ / ↑). The table keeps every well you visited, so a whole run is saved in one go.
+• Manual genotyping ▸ Page forward / Manual genotyping ▸ Page backward — page by the Graphs count (same as ↓ / ↑). The table keeps every well you visited, so a whole run is saved in one go.
 • Manual genotyping ▸ Picking options… ▸ Add +A (A-addition) peak (off by default) tags the Taq A-addition trailing a main peak; leave it off when two alleles sit close together. Manual genotyping ▸ Picking options… ▸ Mark start/end from the 2nd derivative (off by default) marks where each peak lifts off and returns. Manual genotyping ▸ Picking options… ▸ Pick on any channel (auto), or Lock picks to Ch1–Ch4 to pick only on one channel.
 
 The internal standard
@@ -242,7 +242,7 @@ Areas and fractions
     ("Auto genotyping menu", """\
 • Auto genotyping ▸ Semi automatic standard… — learns this plate's internal standard from your marked wells (at least 2; 3–5 spread across the columns is better) and places it in the others. Each placement is reported with how it was found, so position-only finds can be checked.
 • Auto genotyping ▸ Use a saved standard… — gives this plate a standard learned on an earlier plate of the same assay, so it needs no marks of its own. A plate that has marks still fits those first.
-• Auto genotyping ▸ Forget learned standard — drops the learned or borrowed standard.
+• Auto genotyping ▸ Forget learned standard… — asks, then drops the learned or borrowed standard.
 • Auto genotyping ▸ Auto-genotype sample window… — calls every well in the list (only your selection, if you made one). The table under the graphs shows well, call, fraction, the four duplex areas and their significance, flags and, for a no-call, the reason. Double-click a call or its IS peaks to correct them; corrections are saved.
 • Auto genotyping ▸ Channel roles (standard / sample)… — which channel holds the standard and which the sample. A wrong pair does not fail loudly — it scores the sample as the standard — so both on one channel is refused.
 • Auto genotyping ▸ Minimum minor allele for a het… — the smallest minor-allele fraction counted as a heterozygote (0 = the engine's own rule). A smaller second band is reported but not called het. Remembered with the plate.
@@ -348,6 +348,11 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   Ctrl+Z                   undo the last pick or measurement
   R + click                remove that picked peak
   Enter (Scans boxes)      zoom to the typed scan range
+  Ctrl+O                   add a data folder    Ctrl+Q   quit
+  Ctrl+S                   save the table in use (picks while picking, else auto-genotype)
+  Ctrl+Shift+S             save the graph image Ctrl+E   export the peak table
+  Ctrl+P                   plate map            F5       redraw
+  F10 / Alt+letter         open the menus (the underlined letter), arrows to move
   F1                       this manual          F11   full screen / restore
   Esc                      cancel a long job, leave full screen, or leave peak picking
 
@@ -357,7 +362,8 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   middle-drag                          pan
   double-click / right-click           reset the view
 ```
-In this manual: Ctrl+F jumps to the search box; Enter finds the next match."""),
+In this manual: Ctrl+F jumps to the search box; Enter finds the next match.
+Help ▸ Keyboard shortcuts… lists all of them in one table."""),
 
     ("When something looks wrong", """\
 • **Only one graph although several wells are selected** — raise Graphs in the view bar; the text beside it says how many are selected.
@@ -365,7 +371,7 @@ In this manual: Ctrl+F jumps to the search box; Enter finds the next match."""),
 • **A weak well looks flat** — Y scale: Each graph, or zoom in with Fit Y to view on.
 • **The table under the graphs is gone** — the wells on screen have nothing for it; View ▸ Always show table under graphs keeps it.
 • **Auto-genotyping finds no standard in some wells** — mark a few more wells, spread over different columns, and run Auto genotyping ▸ Semi automatic standard… again. Check Auto genotyping ▸ Channel roles (standard / sample)… too.
-• **Letters on a fragment run** — Base calling ▸ Clear base calls (undo).
+• **Letters on a fragment run** — Base calling ▸ Remove base calls.
 • **Clicking does not pick a peak** — picking needs Manual genotyping ▸ Manual peak picking… (the amber banner shows it is on); with Ctrl held the click zooms instead.
 • **Where is well H07?** — ▦ Plate shows the plate; click the well."""),
 ]

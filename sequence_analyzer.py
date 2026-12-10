@@ -95,6 +95,10 @@ CURRENT_COLOR = "#8C8C9E"
 LIMON_BAR = "#D9F24A"       # fluorescent lime-yellow top strip
 LIMON_DRK = "#22350E"       # dark green-lemon for text on the bar
 LIMON_ACCENT = "#BEE027"    # accent green-yellow
+LIMON_PALE = "#F1F9CF"      # pale lime: runs that are listed
+# plot text: big enough to read beside 12 stacked graphs (was 6-7 pt)
+TICK_PT = 8
+SMALL_PT = 7
 DOC_CACHE_MAX = 300         # keep memory bounded on huge run collections
 SCAN_RATE_HZ = 1.75         # instrument scan rate (~0.571 s per scan)
 WELL_RE = re.compile(r"([A-Ha-h]\d{1,2})")
@@ -323,6 +327,88 @@ CALLER_ALIASES = {"pos_bonus07": "mb1000_accuracy", "pos_profile": "mb1000_lengt
                   "mb4000_accuracy": "mb1000_accuracy", "mb4000_length": "mb1000_length"}
 
 
+def _pad_total(v) -> int:
+    """pack_info padding ("4", "4 2", (4, 2)) as the total in pixels."""
+    parts = [float(x) for x in (v if isinstance(v, (tuple, list)) else str(v).split())] or [0.0]
+    return int(sum(parts)) if len(parts) > 1 else int(2 * parts[0])
+
+
+WRAP_MARGIN = 40      # px kept free at a toolbar's end (widths are estimates)
+
+
+def _wrap_toolbar(bar):
+    """Let a packed toolbar wrap: the controls that do not fit move to a
+    second row inside the same bar (pack ``in_``), in their order -- the
+    left group first, then the right group from the outside in -- so nothing
+    is cut off on a small screen.  Controls packed later by other code
+    (Ch5.. switches) stay where they are and only count as used width."""
+    ovf = ttk.Frame(bar)
+    ovf.lower()          # made after the controls: it would cover them
+    items = [(w, {k: v for k, v in w.pack_info().items() if k != "in"})
+             for w in bar.pack_slaves()]
+    known = {str(w) for w, _ in items}
+    state = {"over": None}
+
+    def need(w, info):
+        return (w.winfo_reqwidth() + _pad_total(info.get("padx", 0))
+                + 2 * int(float(info.get("ipadx", 0) or 0)))
+
+    def reflow(_e=None):
+        width = bar.winfo_width()
+        if width <= 1:
+            return
+        others = [w for w in bar.pack_slaves() + ovf.pack_slaves()
+                  if str(w) not in known and w is not ovf]
+        used = sum(w.winfo_reqwidth() + 4 for w in others)
+        order = ([it for it in items if it[1].get("side") == "left"]
+                 + [it for it in items if it[1].get("side") != "left"])
+        # a control marked _wrap_glue moves with the one before it (a label
+        # and its box stay together)
+        groups = []
+        for w, info in order:
+            if groups and getattr(w, "_wrap_glue", False):
+                groups[-1].append((w, info))
+            else:
+                groups.append([(w, info)])
+        over, full = set(), False
+        for g in groups:
+            n = sum(need(w, info) for w, info in g)
+            if full or used + n > width - WRAP_MARGIN:
+                full = True
+                over.update(str(w) for w, _ in g)
+            else:
+                used += n
+        if over == state["over"]:
+            return
+        state["over"] = over
+        for w, _ in items:
+            w.pack_forget()
+        if over:
+            first = bar.pack_slaves()
+            ovf.pack(side=tk.BOTTOM, fill=tk.X, **({"before": first[0]} if first else {}))
+        else:
+            ovf.pack_forget()
+        for w, info in items:
+            w.pack(in_=ovf if str(w) in over else bar, **info)
+
+    pending = {"job": None}
+
+    def schedule(_e=None):
+        # the bar's own size, and any control's (a label whose text grew),
+        # can change what fits
+        if pending["job"] is None:
+            def run():
+                pending["job"] = None
+                reflow()
+            pending["job"] = bar.after_idle(run)
+
+    bar.bind("<Configure>", schedule, add="+")
+    for w, _ in items:
+        w.bind("<Configure>", schedule, add="+")
+    bar._wrap_reflow = reflow
+    return reflow
+
+
 class LimoncelloAnalyzerApp(tk.Tk):
     def __init__(self, initial_folders: Optional[List[Path]] = None):
         super().__init__()
@@ -360,8 +446,18 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.bind("<Alt-Shift-Left>", lambda e: self._nudge(-10))
         self.bind("<Alt-Shift-Right>", lambda e: self._nudge(10))
         self.bind("<Alt-Home>", lambda e: self._reset_alignment("hover"))
-        self.bind("<Control-z>", lambda e: self._gen_undo())
-        self.bind("<Control-Z>", lambda e: self._gen_undo())
+        self.bind("<Control-z>", self._undo_key)
+        self.bind("<Control-Z>", self._undo_key)
+        # the shortcuts every desktop program has (shown beside the menu items)
+        for keys, cmd in ((("<Control-o>",), self.add_folder),
+                          (("<Control-s>",), self._save_key),
+                          (("<Control-S>",), self.save_figure),
+                          (("<Control-e>", "<Control-E>"), self.export_peaks),
+                          (("<Control-p>", "<Control-P>"), self.show_plate_map),
+                          (("<Control-q>", "<Control-Q>"), self._on_close),
+                          (("<F5>",), self.redraw)):
+            for k in keys:
+                self.bind(k, lambda e, c=cmd: (c(), "break")[1])
         # Hold R and click a picked peak to remove it (its +A tag too).  Kept
         # at the window level and checked in the plot click, because matplotlib
         # does not carry a plain letter through a mouse event the way it does
@@ -396,6 +492,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
             ("shared", "each") else "shared")
         self.fit_y = tk.BooleanVar(value=bool(_vp.get("fit_y", True)))
         self.always_table = tk.BooleanVar(value=bool(_vp.get("always_table", False)))
+        # a picture behind the empty view: a choice, off unless asked for
+        self.bg_photo = tk.BooleanVar(value=bool(_vp.get("bg_photo", False)))
         self.overlay_runs = tk.BooleanVar(value=bool(_vp.get("overlay_runs", False)))
         # baseline correction of every trace shown -- and of what a drag measures
         self.baseline_corr = tk.BooleanVar(value=bool(_vp.get("baseline_correct", False)))
@@ -657,6 +755,80 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if self._menu_is_open() and not isinstance(event.widget, (tk.Menu, tk.Menubutton)):
             self._close_open_menu()
 
+    def _confirm(self, title: str, message: str) -> bool:
+        """Ask before a step that throws work away (default answer: No)."""
+        return bool(messagebox.askyesno(title, message, icon="warning",
+                                        default="no", parent=self))
+
+    def _undo_key(self, event=None):
+        """Ctrl+Z: undo the last pick while picking; elsewhere just say so
+        (it used to open a dialog that had to be clicked away)."""
+        if getattr(self, "genotyping_active", False):
+            self._gen_undo()
+        else:
+            self.status_var.set("Nothing to undo here: Ctrl+Z undoes peak picks "
+                                "while Manual peak picking is on.")
+        return "break"
+
+    def _save_key(self, event=None):
+        """Ctrl+S: save the table that is in use -- the pick table while
+        picking, else the auto-genotype table."""
+        if getattr(self, "genotyping_active", False):
+            self._gen_save()
+        else:
+            self.auto_genotype_save()
+
+    # (label, key) for Help > Keyboard shortcuts; kept beside the bindings
+    SHORTCUTS = (
+        ("Add data folder", "Ctrl+O"), ("Save the table in use", "Ctrl+S"),
+        ("Save graph image", "Ctrl+Shift+S"), ("Export peak table", "Ctrl+E"),
+        ("Plate map", "Ctrl+P"), ("Quit", "Ctrl+Q"), ("Open the menus", "F10 or Alt+letter"),
+        ("User manual", "F1"), ("Redraw", "F5"), ("Full screen", "F11"),
+        ("Next / previous page of graphs", "PgDn / PgUp, ↓ / ↑"),
+        ("Start / stop the tour", "Space (in the Samples list)"),
+        ("Reset zoom", "Home, double-click or right-click a graph"),
+        ("Zoom at the cursor", "mouse wheel (Ctrl: Y, Shift: pan)"),
+        ("Zoom to a box", "drag (Ctrl+drag while picking)"),
+        ("Pan", "middle-drag"),
+        ("Align the graph under the mouse", "Alt+← / Alt+→ (Shift: 10 scans), Alt+Home resets"),
+        ("Undo last pick", "Ctrl+Z (while picking)"),
+        ("Remove a pick", "hold R and click it"),
+        ("Hide selected samples", "Delete (in the Samples list)"),
+        ("Select all samples", "Ctrl+A"),
+        ("Leave picking / full screen, cancel a long job", "Esc"),
+    )
+
+    def show_shortcuts(self):
+        win = tk.Toplevel(self)
+        win.title("Keyboard shortcuts")
+        win.transient(self)
+        tree = ttk.Treeview(win, columns=("key",), show="tree headings",
+                            height=len(self.SHORTCUTS))
+        tree.heading("#0", text="Action")
+        tree.heading("key", text="Keys")
+        tree.column("#0", width=300)
+        tree.column("key", width=360)
+        for label, key in self.SHORTCUTS:
+            tree.insert("", tk.END, text=label, values=(key,))
+        tree.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+        ttk.Button(win, text="Close", command=win.destroy).pack(pady=(0, 8))
+        win.bind("<Escape>", lambda e: win.destroy())
+        return win
+
+    def _open_menu_key(self, label):
+        """F10 / Alt+letter: open a menu-bar menu from the keyboard."""
+        mb = getattr(self, "_menubuttons", {}).get(label)
+        if mb is None:
+            return "break"
+        menu = self._menus[label]
+        self._popup_menu(menu, mb)
+        try:
+            menu.focus_set()
+            menu.activate(0)
+        except tk.TclError:
+            pass
+        return "break"
+
     def _on_escape(self, event=None):
         if self._busy:
             self._cancel = True
@@ -669,19 +841,23 @@ class LimoncelloAnalyzerApp(tk.Tk):
     # ------------------------------------------------------------------ UI
     def _build_menu(self):
         file_m = tk.Menu(self, tearoff=0)
-        file_m.add_command(label="Add data folder…", command=self.add_folder)
-        file_m.add_command(label="Clear folders", command=self.clear_folders)
+        file_m.add_command(label="Add data folder…", command=self.add_folder,
+                           accelerator="Ctrl+O")
+        file_m.add_command(label="Clear folders…",
+                           command=lambda: self.clear_folders(confirm=True))
         file_m.add_separator()
         file_m.add_command(label="Export sequence (FASTA)…", command=self.export_fasta)
-        file_m.add_command(label="Export peak table (CSV)…", command=self.export_peaks)
+        file_m.add_command(label="Export peak table (CSV)…", command=self.export_peaks,
+                           accelerator="Ctrl+E")
         file_m.add_command(label="Export trace text (V + µA)…", command=self.export_text)
         file_m.add_separator()
-        file_m.add_command(label="Save graph image…", command=self.save_figure)
+        file_m.add_command(label="Save graph image…", command=self.save_figure,
+                           accelerator="Ctrl+Shift+S")
         file_m.add_separator()
         file_m.add_command(label="Save settings JSON…", command=self.save_settings)
         file_m.add_command(label="Load settings JSON…", command=self.load_settings)
         file_m.add_separator()
-        file_m.add_command(label="Exit", command=self._on_close)
+        file_m.add_command(label="Exit", command=self._on_close, accelerator="Ctrl+Q")
 
         view_m = tk.Menu(self, tearoff=0)
         for mode, label in [
@@ -723,7 +899,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         view_m.add_checkbutton(label="Baseline correction", variable=self.baseline_corr,
                                command=self._baseline_changed)
         view_m.add_command(label="Baseline window…", command=self._ask_baseline_window)
-        view_m.add_command(label="Plate map…", command=self.show_plate_map)
+        view_m.add_command(label="Plate map…", command=self.show_plate_map,
+                           accelerator="Ctrl+P")
         view_m.add_command(label="Plate overlay (aligned on standard)…",
                            command=self.show_plate_overlay)
         view_m.add_cascade(label="Alignment", menu=self._alignment_menu(view_m))
@@ -731,6 +908,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                variable=self.always_table,
                                command=lambda: (self._save_view_prefs(),
                                                 self._below_refresh()))
+        view_m.add_checkbutton(label="Photo behind the empty view",
+                               variable=self.bg_photo,
+                               command=lambda: (self._save_view_prefs(), self.redraw()))
         view_m.add_separator()
 
         sort_m = tk.Menu(self, tearoff=0)
@@ -753,11 +933,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
         view_m.add_cascade(label="Tour interval", menu=tour_m)
 
         view_m.add_separator()
-        view_m.add_command(label="Page backward", command=lambda: self._page_by(-1))
-        view_m.add_command(label="Page forward", command=lambda: self._page_by(1))
-        view_m.add_command(label="Start/stop auto-tour", command=self.toggle_tour)
-        view_m.add_command(label="Reset view (X & Y)", command=self._reset_zoom)
-        view_m.add_command(label="Redraw", command=self.redraw)
+        view_m.add_command(label="Page backward", command=lambda: self._page_by(-1),
+                           accelerator="PgUp")
+        view_m.add_command(label="Page forward", command=lambda: self._page_by(1),
+                           accelerator="PgDn")
+        view_m.add_command(label="Start/stop auto-tour", command=self.toggle_tour,
+                           accelerator="Space")
+        view_m.add_command(label="Reset view (X & Y)", command=self._reset_zoom,
+                           accelerator="Home")
+        view_m.add_command(label="Redraw", command=self.redraw, accelerator="F5")
+        view_m.add_command(label="Full screen", command=self._toggle_zoom,
+                           accelerator="F11")
 
         chan_m = tk.Menu(self, tearoff=0)
         for i, base in enumerate(CHANNEL_ORDER):
@@ -785,7 +971,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             label="Processed traces (colour-separated)",
             variable=self.view_mode, value="processed", command=self.redraw)
         basecall_m.add_separator()
-        basecall_m.add_command(label="Clear base calls (undo)", command=self.clear_basecalls)
+        basecall_m.add_command(label="Remove base calls", command=self.clear_basecalls)
 
         # The picking workflow and the automated one used to share one menu,
         # with Auto-genotyping buried under a cascade; an operator doing the
@@ -805,30 +991,31 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                  command=self.report_marked_wells)
         genotyping_m.add_separator()
         genotyping_m.add_command(label="Undo last pick / measurement",
-                                 command=self._gen_undo)
-        genotyping_m.add_command(label="Clear picks / measurements",
-                                 command=self._gen_clear)
+                                 command=self._gen_undo, accelerator="Ctrl+Z")
+        genotyping_m.add_command(label="Clear picks / measurements in all wells…",
+                                 command=lambda: self._gen_clear(confirm=True))
         genotyping_m.add_command(label="Tag duplex species for MF…",
                                  command=self._gen_mark_duplex)
-        genotyping_m.add_command(label="Save peaks table…", command=self._gen_save)
+        genotyping_m.add_command(label="Save peaks table…", command=self._gen_save,
+                                 accelerator="Ctrl+S")
         genotyping_m.add_separator()
         genotyping_m.add_cascade(label="Picking options…", menu=self._build_picking_opts(genotyping_m))
         genotyping_m.add_separator()
-        genotyping_m.add_command(label="Next batch →",
-                                 command=lambda: self._page_by(1))
-        genotyping_m.add_command(label="← Previous batch",
-                                 command=lambda: self._page_by(-1))
+        genotyping_m.add_command(label="Page forward",
+                                 command=lambda: self._page_by(1), accelerator="PgDn")
+        genotyping_m.add_command(label="Page backward",
+                                 command=lambda: self._page_by(-1), accelerator="PgUp")
         genotyping_m.add_separator()
         genotyping_m.add_command(label="Exit peak picking",
-                                 command=self.exit_genotyping_picking)
+                                 command=self.exit_genotyping_picking, accelerator="Esc")
 
         auto_m = tk.Menu(self, tearoff=0)
         auto_m.add_command(label="Semi automatic standard…",
                            command=self.semi_auto_is)
         auto_m.add_command(label="Use a saved standard…",
                            command=self.auto_use_saved_model)
-        auto_m.add_command(label="Forget learned standard",
-                           command=self.forget_plate_model)
+        auto_m.add_command(label="Forget learned standard…",
+                           command=lambda: self.forget_plate_model(confirm=True))
         auto_m.add_separator()
         auto_m.add_command(label="Auto-genotype sample window…",
                            command=self.auto_genotype_wells)
@@ -845,7 +1032,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         auto_m.add_command(label="CTCE analysis…", command=self.show_ctce)
 
         help_m = tk.Menu(self, tearoff=0)
-        help_m.add_command(label="User manual…", command=self.show_help)
+        help_m.add_command(label="User manual…", command=self.show_help, accelerator="F1")
+        help_m.add_command(label="Keyboard shortcuts…", command=self.show_shortcuts)
         help_m.add_command(label="About", command=self.show_about)
 
         comments_m = tk.Menu(self, tearoff=0)
@@ -918,37 +1106,23 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 command=self._sync_gen_opts)
         return m
 
+    # Alt+letter for each menu-bar title (the letter is underlined)
+    MENU_KEYS = {"File": "f", "View": "v", "Base calling": "b",
+                 "Manual genotyping": "m", "Auto genotyping": "a",
+                 "Fragment analysis": "g", "Comments": "c", "Help": "h"}
+
     def _build_layout(self):
-        # Yellow banner with the app's name; the window buttons are the
-        # system's own.
-        tbar = tk.Frame(self, bg=LIMON_BAR, bd=0)
-        tbar.pack(side=tk.TOP, fill=tk.X)
-        tbar.columnconfigure(0, weight=1)
-        tbar.columnconfigure(2, weight=1)
-
-        left_pad = tk.Frame(tbar, bg=LIMON_BAR)
-        left_pad.grid(row=0, column=0, sticky="nsew")
-
-        mid = tk.Frame(tbar, bg=LIMON_BAR)
-        mid.grid(row=0, column=1, pady=4)
-        title_lbl = ttk.Label(mid, text="Limoncello CE Analyzer",
-                              font=("DejaVu Sans", 16, "bold"),
-                              background=LIMON_BAR, foreground=LIMON_DRK)
-        title_lbl.pack()
-        sub_lbl = ttk.Label(mid, text="multi-instrument trace viewer",
-                            background=LIMON_BAR, foreground="#4A5A18")
-        sub_lbl.pack()
-
-        acc = tk.Frame(self, bg=LIMON_ACCENT, height=2)
-        acc.pack(side=tk.TOP, fill=tk.X)
-        acc.pack_propagate(False)
-
-        # Menu bar (gray strip below the yellow banner)
+        # Menu bar.  The app's name sits at its right end as a small lime tag
+        # with a lime line under the bar; the tall two-line banner that used
+        # to sit above it took ~60 px from the graphs.
         mbar = tk.Frame(self, bg="#E8EBEF", bd=0, highlightthickness=0)
         mbar.pack(side=tk.TOP, fill=tk.X)
+        self._menubuttons = {}
         for label, menu in self._menus.items():
+            key = self.MENU_KEYS.get(label)
             mb = tk.Menubutton(
                 mbar, text=f"  {label}  ", menu=menu, relief=tk.FLAT,
+                underline=2 + label.lower().index(key) if key else -1,
                 font=("DejaVu Sans", 10), fg="#1A1C22", bg="#E8EBEF",
                 activebackground="#D6DCE3", activeforeground="#0F3A6E",
                 bd=0, padx=0, pady=2, takefocus=0, cursor="hand2")
@@ -962,6 +1136,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     lambda e, m=menu, b=mb: self._popup_menu(m, b))
             mb.bind("<Enter>",
                     lambda e, m=menu, b=mb: self._menu_title_enter(m, b), add="+")
+            self._menubuttons[label] = mb
+            if key:
+                for k in (key, key.upper()):
+                    self.bind(f"<Alt-{k}>", lambda e, lb=label: self._open_menu_key(lb))
+        self.bind("<F10>", lambda e: self._open_menu_key(next(iter(self._menus))))
+        tk.Label(mbar, text=" Limoncello CE Analyzer ", bg=LIMON_BAR, fg=LIMON_DRK,
+                 font=("DejaVu Sans", 10, "bold"), padx=6, pady=1
+                 ).pack(side=tk.RIGHT, padx=6, pady=2)
+        acc = tk.Frame(self, bg=LIMON_ACCENT, height=2)
+        acc.pack(side=tk.TOP, fill=tk.X)
+        acc.pack_propagate(False)
         self._open_menu = None
         self.bind_all("<Motion>", self._menu_pointer_moved, add="+")
         self.bind_all("<ButtonPress>", self._menu_click_elsewhere, add="+")
@@ -1039,8 +1224,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.filter_var.trace_add("write", lambda *a: self.refresh_file_list())
 
         self.file_list = tk.Listbox(left, selectmode=tk.EXTENDED, exportselection=False,
-                                    bg=LIMON_BAR, fg=LIMON_DRK,
-                                    selectbackground=LIMON_ACCENT, selectforeground=LIMON_DRK,
+                                    bg="#FFFFFF", fg="#1A1C22",
+                                    # lime marks the selection only: on a lime
+                                    # list it could hardly be seen
+                                    selectbackground=LIMON_BAR, selectforeground=LIMON_DRK,
                                     highlightthickness=1,
                                     highlightbackground="#B9C2D2",
                                     activestyle="none")
@@ -1127,11 +1314,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
             values=list(TRACE_THEMES))
         self.theme_cb.pack(side=tk.RIGHT, padx=(2, 4))
         self.theme_cb.bind("<<ComboboxSelected>>", lambda e: self.redraw())
-        ttk.Label(chan_bar, text="Colors:").pack(side=tk.RIGHT, pady=4)
+        _lbl = ttk.Label(chan_bar, text="Colors:")
+        _lbl.pack(side=tk.RIGHT, pady=4)
+        _lbl._wrap_glue = True
         self._chan_bar = chan_bar
 
         self._build_view_bar(center)
         self._build_mode_banner(center)
+        # on a narrow window the bars wrap onto a second row instead of
+        # cutting off Reset view, Plate map, Tour...
+        for bar in (chan_bar, self.view_bar):
+            _wrap_toolbar(bar)
 
         # Graphs above, the table for the current mode below, with a sash the
         # user can drag; the lower pane is taken away when it has nothing to
@@ -1151,7 +1344,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
         plotf.rowconfigure(0, weight=1)
         plotf.columnconfigure(0, weight=1)
 
-        self.fig = Figure(figsize=(9, 7), dpi=100, facecolor="#FFFFFF")
+        # the screen's own resolution, so plot text keeps its size on HiDPI
+        # screens (a fixed 100 dpi made it tiny there)
+        try:
+            dpi = max(72.0, min(220.0, float(self.winfo_fpixels("1i"))))
+        except tk.TclError:
+            dpi = 100.0
+        self.fig = Figure(figsize=(9, 7), dpi=dpi, facecolor="#FFFFFF")
         self.canvas = FigureCanvasTkAgg(self.fig, master=plotf)
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
         self.canvas.get_tk_widget().bind("<Button-3>", self._on_right_click)
@@ -1208,6 +1407,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         spin = tk.Spinbox(bar, from_=1, to=MAX_GRAPHS, textvariable=self.n_graphs,
                           width=3, command=self._graphs_changed, highlightthickness=0)
         spin.pack(side=tk.LEFT, padx=(2, 4))
+        spin._wrap_glue = True
         spin.bind("<Return>", lambda e: (self._graphs_changed(), "break")[1])
         spin.bind("<FocusOut>", lambda e: self._graphs_changed())
         # a number typed into the box takes effect after a short pause, so the
@@ -1215,26 +1415,31 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.n_graphs.trace_add("write", lambda *_: self._graphs_typed())
         self._page_lbl = ttk.Label(bar, text="", foreground="#1E4E8C")
         self._page_lbl.pack(side=tk.LEFT, padx=(0, 10))
+        self._page_lbl._wrap_glue = True
 
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=4)
         ttk.Label(bar, text="Zoom").pack(side=tk.LEFT)
-        ttk.Button(bar, text="−", width=2,
-                   command=lambda: self._wheel_zoom("x", -1)).pack(side=tk.LEFT, padx=1)
-        ttk.Button(bar, text="+", width=2,
-                   command=lambda: self._wheel_zoom("x", 1)).pack(side=tk.LEFT, padx=1)
+        for txt, d in (("−", -1), ("+", 1)):
+            zb = ttk.Button(bar, text=txt, width=2, command=lambda d=d: self._wheel_zoom("x", d))
+            zb.pack(side=tk.LEFT, padx=1)
+            zb._wrap_glue = True
         ttk.Label(bar, text="Scans").pack(side=tk.LEFT, padx=(8, 2))
         self.scan_from = tk.StringVar()
         self.scan_to = tk.StringVar()
         self._scan_from_entry = ttk.Entry(bar, textvariable=self.scan_from, width=6)
         self._scan_from_entry.pack(side=tk.LEFT)
-        ttk.Label(bar, text="–").pack(side=tk.LEFT)
+        _dash = ttk.Label(bar, text="–")
+        _dash.pack(side=tk.LEFT)
+        _dash._wrap_glue = True
         self._scan_to_entry = ttk.Entry(bar, textvariable=self.scan_to, width=6)
         self._scan_to_entry.pack(side=tk.LEFT)
         for e in (self._scan_from_entry, self._scan_to_entry):
             e.bind("<Return>", self._scan_entry_go)
             e.bind("<KP_Enter>", self._scan_entry_go)
-        ttk.Button(bar, text="Go", width=3,
-                   command=self._scan_entry_go).pack(side=tk.LEFT, padx=(2, 0))
+        go = ttk.Button(bar, text="Go", width=3, command=self._scan_entry_go)
+        go.pack(side=tk.LEFT, padx=(2, 0))
+        for w in (self._scan_from_entry, self._scan_to_entry, go):
+            w._wrap_glue = True
 
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=8)
         ttk.Label(bar, text="Y scale").pack(side=tk.LEFT)
@@ -1242,6 +1447,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                            values=["Shared", "Each graph"])
         ycb.set("Each graph" if self.y_scale.get() == "each" else "Shared")
         ycb.pack(side=tk.LEFT, padx=(2, 6))
+        ycb._wrap_glue = True
 
         def _y_pick(_e=None):
             self.y_scale.set("each" if ycb.get() == "Each graph" else "shared")
@@ -1269,14 +1475,32 @@ class LimoncelloAnalyzerApp(tk.Tk):
         amb.pack(side=tk.RIGHT, padx=2)
         # the auto-tour: next to the other view tools, not tucked under the
         # samples list where nobody found it
-        tour_ms = tk.Spinbox(top, from_=500, to=20000, increment=500,
-                             textvariable=self.cycle_ms, width=4,
+        # shown in seconds, like View > Tour interval (it used to be ms here)
+        self.cycle_s = tk.StringVar(value=f"{self.cycle_ms.get() / 1000:g}")
+
+        def _s_to_ms(*_a):
+            try:
+                v = float(self.cycle_s.get().replace(",", "."))
+            except ValueError:
+                return
+            ms = int(round(max(0.5, min(20.0, v)) * 1000))
+            if ms != self.cycle_ms.get():
+                self.cycle_ms.set(ms)
+
+        def _ms_to_s(*_a):
+            txt = f"{self.cycle_ms.get() / 1000:g}"
+            if self.cycle_s.get() != txt:
+                self.cycle_s.set(txt)
+        self.cycle_s.trace_add("write", _s_to_ms)
+        self.cycle_ms.trace_add("write", _ms_to_s)
+        tour_ms = tk.Spinbox(top, from_=0.5, to=20, increment=0.5, format="%.1f",
+                             textvariable=self.cycle_s, width=4,
                              highlightthickness=0)
         tour_ms.pack(side=tk.RIGHT, padx=(0, 4))
         self._tour_btn = ttk.Button(top, text="▶ Tour",
                                     command=self.toggle_tour)
         self._tour_btn.pack(side=tk.RIGHT, padx=(4, 2))
-        ToolTip(tour_ms, lambda: "Auto-tour interval: milliseconds each page "
+        ToolTip(tour_ms, lambda: "Auto-tour interval: seconds each page "
                                  "of graphs stays on screen.")
         ToolTip(spin, lambda: f"Graphs stacked at once (1–{MAX_GRAPHS})")
         ToolTip(ycb, lambda: "Shared: one height scale for all graphs (compare wells).\n"
@@ -1311,11 +1535,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         actions that only make sense in that mode.  Hidden while viewing."""
         ban = tk.Frame(parent, bg="#FFE9A8", highlightthickness=0)
         self._mode_banner = ban
-        self._mode_banner_lbl = tk.Label(ban, bg="#FFE9A8", fg="#5A3E00", anchor="w",
-                                         font=("DejaVu Sans", 10, "bold"))
-        self._mode_banner_lbl.pack(side=tk.LEFT, padx=8, pady=3)
-        self._mode_banner_hint = tk.Label(ban, bg="#FFE9A8", fg="#5A3E00", anchor="w")
-        self._mode_banner_hint.pack(side=tk.LEFT, padx=4)
+        # the buttons are packed first so they keep their full width; the
+        # hint text is what gets cut on a narrow window
         ttk.Button(ban, text="Exit (Esc)",
                    command=self.exit_genotyping_picking).pack(side=tk.RIGHT, padx=6, pady=2)
         ttk.Button(ban, text="Clear shown wells",
@@ -1323,6 +1544,11 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._mode_banner_is = ttk.Button(ban, text="Mark IS in shown wells",
                                           command=self._gen_mark_std_batch)
         self._mode_banner_is.pack(side=tk.RIGHT, padx=2, pady=2)
+        self._mode_banner_lbl = tk.Label(ban, bg="#FFE9A8", fg="#5A3E00", anchor="w",
+                                         font=("DejaVu Sans", 10, "bold"))
+        self._mode_banner_lbl.pack(side=tk.LEFT, padx=8, pady=3)
+        self._mode_banner_hint = tk.Label(ban, bg="#FFE9A8", fg="#5A3E00", anchor="w")
+        self._mode_banner_hint.pack(side=tk.LEFT, padx=4)
 
     def _update_mode_banner(self):
         ban = getattr(self, "_mode_banner", None)
@@ -1345,7 +1571,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if area:
             self._mode_banner_is.pack_forget()
         elif not self._mode_banner_is.winfo_ismapped():
-            self._mode_banner_is.pack(side=tk.RIGHT, padx=2, pady=2)
+            self._mode_banner_is.pack(side=tk.RIGHT, padx=2, pady=2,
+                                      before=self._mode_banner_lbl)
         if not ban.winfo_ismapped():
             ban.pack(fill=tk.X, padx=4, pady=(2, 0), before=self.vsplit)
 
@@ -1788,7 +2015,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 fl.insert(i, text)
                 if sel:
                     fl.selection_set(i)
-            fl.itemconfig(i, bg=LIMON_BAR if on else "#FFFFFF",
+            fl.itemconfig(i, bg=LIMON_PALE if on else "#FFFFFF",
                           fg="#1A1C22" if on else "#555B66")
 
     def open_selected_runs(self, _evt=None):
@@ -1969,7 +2196,12 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.redraw()
         self.status_var.set(f"Removed {n} sample file(s) from the list")
 
-    def clear_folders(self):
+    def clear_folders(self, confirm: bool = False):
+        if confirm and self._folder_paths and not self._confirm(
+                "Clear folders",
+                f"Remove all {len(self._folder_paths)} run folder(s) from the list?\n"
+                "The files on disk and your marks are not touched."):
+            return
         self.folders.clear()
         self._folder_paths.clear()
         self.active_runs.clear()
@@ -3184,8 +3416,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 cu = doc.current_ua
                 axc.plot(np.arange(n), cu, color=CURRENT_COLOR, lw=0.8,
                          alpha=0.8, linestyle=":", label="I (µA)")
-                axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=6)
-                axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=6)
+                axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=SMALL_PT)
+                axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=SMALL_PT)
             if self.area_mode:
                 ap = self._area_pickers.get(str(path.resolve()))
                 if ap is not None:
@@ -3194,7 +3426,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             else:
                 pk.plot_overlay(ax)
             self._draw_ctce_marks(ax, path)          # CTCE species, hump, block baselines
-            ax.tick_params(labelsize=7)
+            ax.tick_params(labelsize=TICK_PT)
             base_title = self._graph_title(path, doc.path.parent.name)
             self._axes_titles.append((ax.text(
                 0.004, 0.995, base_title, transform=ax.transAxes, ha="left",
@@ -3302,10 +3534,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.redraw()
         self._sync_pick_table()
 
-    def _gen_clear(self):
+    def _gen_clear(self, confirm: bool = False):
         if not self._require_picking("Clear picks"):
             return
         store = self._area_pickers if self.area_mode else self._gen_pickers
+        n = sum(len(getattr(pk, "records", []) or []) for pk in store.values())
+        what = "measurement(s)" if self.area_mode else "pick(s)"
+        if confirm and n and not self._confirm(
+                "Clear picks", f"Remove all {n} {what} in every well?\n"
+                "This cannot be undone. (To clear only the wells on screen, "
+                "use the button in the picking bar.)"):
+            return
         if store:
             store.clear()
             self._gen_active_path = None
@@ -4027,13 +4266,18 @@ class LimoncelloAnalyzerApp(tk.Tk):
         except Exception as exc:                          # noqa: BLE001
             print(f"library: could not save model {run}: {exc}", file=sys.stderr)
 
-    def forget_plate_model(self):
+    def forget_plate_model(self, confirm: bool = False):
         """Drop the learned plate model and its marks, back to hand-marking.
 
         The learned IS marks stay in the pick table until they are cleared
         there; this only forgets the model that propagates to other wells, so
         the operator can teach it again from a different set of seeds.
         """
+        if confirm and not self._confirm(
+                "Forget learned standard",
+                "Forget the learned standard for this plate?\n"
+                "You will have to teach it again from marked wells."):
+            return
         self._auto_is_model = None
         self._auto_is_model_note = ""
         self._auto_models = {}
@@ -5882,14 +6126,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     axc = ax.twinx()
                     axc.plot(np.arange(n), cu, color=CURRENT_COLOR, lw=0.8,
                              alpha=0.7, linestyle=":", label="I (µA)")
-                    axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=6)
-                    axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=6)
+                    axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=SMALL_PT)
+                    axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=SMALL_PT)
                 ax.set_ylabel("", fontsize=7)
                 if r == 0:
                     ax.text(0.004, 0.995, f"{doc.path.parent.name}/{doc.path.name}",
                             transform=ax.transAxes, ha="left", va="top",
                             fontsize=6, color="#333", zorder=6)
-                ax.tick_params(labelsize=6)
+                ax.tick_params(labelsize=TICK_PT)
                 self._style_x_axis(ax, r == rows - 1,
                                    label=(r == rows - 1 and k == len(shows) - 1))
                 if self.show_letters.get():
@@ -6009,8 +6253,19 @@ class LimoncelloAnalyzerApp(tk.Tk):
             if len(xt) > 1:
                 axb.plot(xt, yt, color=QUALITY_GOOD, lw=1.0, alpha=0.9, zorder=3)
         axb.set_ylim(0, 100)
-        axb.set_ylabel("Q (0–100)", color="#555", fontsize=6)
-        axb.tick_params(axis="y", labelsize=6, colors="#555")
+        axb.set_ylabel("Q (0–100)", color="#555", fontsize=SMALL_PT)
+        axb.tick_params(axis="y", labelsize=SMALL_PT, colors="#555")
+
+    def _empty_view_text(self) -> str:
+        """What to do next, for the empty view."""
+        if not self._folder_paths:
+            first = "Add a run folder:  File ▸ Add data folder…  (Ctrl+O)"
+        elif not self.files:
+            first = "Double-click a run in Data folders to list its wells"
+        else:
+            first = "Select wells in the Samples list"
+        return (first + "\n\nPgDn / PgUp pages through the wells  ·  "
+                "Ctrl+P plate map  ·  F1 manual")
 
     def _background_image(self):
         """A Background*/BG* picture shipped with the app (its own folder) or
@@ -6101,6 +6356,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                              "fit_y": bool(self.fit_y.get()),
                              "overlay_runs": bool(self.overlay_runs.get()),
                              "always_table": bool(self.always_table.get()),
+                             "bg_photo": bool(self.bg_photo.get()),
                              "baseline_correct": bool(self.baseline_corr.get()),
                              "baseline_window": int(self._baseline_window()),
                              "n_graphs": int(self._graph_count())}
@@ -6911,16 +7167,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
         paths = [p for g in groups for p in g]
         if not paths:
             ax = self.fig.add_subplot(111)
-            bg = self._background_image()
+            bg = self._background_image() if self.bg_photo.get() else None
+            box = dict(boxstyle="round,pad=0.6", fc="#FFFFFF", ec="#C9D1DC", alpha=0.92)
             if bg is not None:
                 ax.set_position([0, 0, 1, 1])
                 ax.imshow(bg, extent=[0, 1, 0, 1], aspect="auto")
                 ax.text(0.5, 0.96, "Select wells from the list",
-                        ha="center", va="top", fontsize=15, color="#1A1A1A")
+                        ha="center", va="top", fontsize=15, color="#1A1A1A", bbox=box)
             else:
-                ax.text(0.5, 0.5, "Select wells from the list\n(View → Sort files / Jump well to "
-                                  "compare the same well across runs)",
-                        ha="center", va="center")
+                ax.text(0.5, 0.5, self._empty_view_text(),
+                        ha="center", va="center", fontsize=12, color="#1A1C22",
+                        linespacing=1.6, bbox=box)
             ax.set_axis_off()
             ax.set_xlim(0, 1)
             ax.set_ylim(0, 1)
@@ -7010,10 +7267,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 cu = doc.current_ua
                 axc.plot(np.arange(s0, s1), cu[s0:s1], color=CURRENT_COLOR, lw=0.8,
                          alpha=0.8, linestyle=":", label="I (µA)")
-                axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=6)
-                axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=6)
+                axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=SMALL_PT)
+                axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=SMALL_PT)
 
-            ax.tick_params(labelsize=7)
+            ax.tick_params(labelsize=TICK_PT)
             if len(group) > 1:
                 # one plate per graph: name it once, then each run's own part
                 plate = self._plate_of(path)
