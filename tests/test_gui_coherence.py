@@ -222,3 +222,129 @@ def test_new_items_are_in_the_menus(app):
                  "Base-call settings…".join(["⚙ ", ""]), "Show marked standard wells…",
                  "Semi-automatic standard…"):
         assert item in labels, item
+
+
+def test_smooth_display_methods_keep_shape_and_cut_noise():
+    from analyzer_core import SMOOTH_METHODS, smooth_display
+    rng = np.random.default_rng(3)
+    x = np.arange(2000)
+    clean = 1000 * np.exp(-0.5 * ((x - 1000) / 6) ** 2)
+    noisy = np.column_stack([clean + rng.normal(0, 30, x.size)] * 2)
+    for name in SMOOTH_METHODS:
+        out = smooth_display(noisy, name, 7)
+        assert out.shape == noisy.shape, name
+        assert np.std(out[:800, 0] - clean[:800]) < np.std(noisy[:800, 0] - clean[:800]), name
+        assert abs(int(np.argmax(out[:, 0])) - 1000) <= 3, name
+    sg = smooth_display(noisy, "Savitzky-Golay", 7)[:, 0].max()
+    ma = smooth_display(noisy, "Moving average", 21)[:, 0].max()
+    assert sg > ma                        # Savitzky-Golay keeps the peak height
+    assert smooth_display(np.zeros((2, 4)), "Median", 7).shape == (2, 4)
+
+
+def test_smooth_tick_and_menu_change_the_shown_trace(app):
+    from analyzer_core import display_trace
+    path = app.files[0]
+    app.file_list.selection_clear(0, tk.END)
+    app.file_list.selection_set(0)
+    app.on_file_select()
+    app.update()
+    doc = app._ensure_doc(path)
+    plain = display_trace(doc, app._settings_from_ui())
+    app.smooth_on.set(True)
+    app._smooth_changed()
+    smoothed = display_trace(doc, app._settings_from_ui())
+    assert smoothed.shape == plain.shape and not np.allclose(smoothed, plain)
+    assert "Smoothing on" in app.status_var.get()
+    app.smooth_on.set(False)
+    app.smooth_method.set("Median")
+    app._smooth_changed(turn_on=True)               # picking a method turns it on
+    assert app.smooth_on.get()
+    y, label = app._drag_trace(doc)
+    assert "Median" in label and not np.allclose(y, np.asarray(doc.acgt, float))
+    import mark_library
+    view = mark_library.load_prefs()["view"]
+    assert view["smooth"] is True and view["smooth_method"] == "Median"
+
+
+def test_colors_box_shows_the_whole_name_and_ch5_stays_after_ch4(app, monkeypatch):
+    import analyzer_core
+    cb = app.theme_cb
+    longest = max(sa.TRACE_THEMES, key=len)
+    font = cb.tk.call("ttk::style", "lookup", "TCombobox", "-font") or "TkDefaultFont"
+    assert cb.winfo_reqwidth() > cb.tk.call("font", "measure", font, longest)
+    app._ensure_doc(app.files[0])                   # the count is taken from loaded files
+    monkeypatch.setattr(analyzer_core, "n_channels", lambda doc: 5)
+    monkeypatch.setattr(analyzer_core, "channel_dye", lambda doc, ci: "LIZ")
+    for geo in ("1400x900", "1000x700"):
+        app.geometry(geo + "+0+0")
+        app._sync_extra_channel_buttons()
+        for _ in range(4):
+            app.update()
+        ch4, ch5 = app._chan_cbs[3], app._extra_cbs[0]
+        assert ch5.winfo_ismapped()
+        assert (ch5.winfo_rooty(), ch5.winfo_rootx()) > (ch4.winfo_rooty(), ch4.winfo_rootx())
+        assert cb.winfo_ismapped()
+        bar = app._chan_bar
+        assert cb.winfo_rootx() + cb.winfo_width() <= bar.winfo_rootx() + bar.winfo_width()
+    monkeypatch.setattr(analyzer_core, "n_channels", lambda doc: 4)
+    app._sync_extra_channel_buttons()
+    app.update()
+    assert not app._extra_cbs[0].winfo_ismapped()
+
+
+def _fake_zenity(tmp_path, monkeypatch, body):
+    """A stand-in zenity on PATH running *body* (a shell script)."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    z = bindir / "zenity"
+    z.write_text("#!/bin/sh\n" + body)
+    z.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    return z
+
+
+def _pump(app, until, secs=5.0):
+    import time
+    end = time.time() + secs
+    while time.time() < end and not until():
+        app.update()
+        time.sleep(0.02)
+
+
+def test_add_folder_keeps_the_window_alive_and_adds_the_pick(app, tmp_path, monkeypatch):
+    run = tmp_path / "more" / "PLATE_Y_Run02"
+    run.mkdir(parents=True)
+    shutil.copy(M13 / "A01.rsd", run / "A01.rsd")
+    _fake_zenity(tmp_path, monkeypatch, f"sleep 0.5\necho '{run}'\n")
+    before = len(app._folder_paths)
+    app.add_folder()                       # returns at once: the window is not frozen
+    assert app._folder_picker is not None
+    assert "folder window" in app.status_var.get()
+    app.add_folder()                       # a second Ctrl+O opens no second picker
+    assert "already open" in app.status_var.get()
+    _pump(app, lambda: len(app._folder_paths) > before)
+    assert any(p.name == "PLATE_Y_Run02" for p in app._folder_paths)
+    assert app._folder_picker is None
+
+
+def test_quit_closes_an_open_add_folder_window(app, tmp_path, monkeypatch):
+    _fake_zenity(tmp_path, monkeypatch, "exec sleep 60\n")
+    app.add_folder()
+    proc = app._folder_picker
+    assert proc is not None and proc.poll() is None
+    destroyed = []
+    with monkeypatch.context() as m:       # the fixture still destroys the real window
+        m.setattr(app, "destroy", lambda: destroyed.append(1))
+        app._on_close(confirm=False)
+    assert destroyed == [1]
+    assert proc.poll() is not None         # the picker went with the program
+    assert app._folder_picker is None
+
+
+def test_cancelled_add_folder_says_so(app, tmp_path, monkeypatch):
+    _fake_zenity(tmp_path, monkeypatch, "exit 1\n")
+    before = list(app._folder_paths)
+    app.add_folder()
+    _pump(app, lambda: app._folder_picker is None)
+    assert app._folder_paths == before
+    assert "cancelled" in app.status_var.get()

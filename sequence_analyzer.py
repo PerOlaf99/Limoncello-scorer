@@ -486,6 +486,8 @@ def _wrap_toolbar(bar):
     state = {"over": None}
 
     def need(w, info):
+        if getattr(w, "_wrap_hidden", False):
+            return 0
         return (w.winfo_reqwidth() + _pad_total(info.get("padx", 0))
                 + 2 * int(float(info.get("ipadx", 0) or 0)))
 
@@ -514,9 +516,10 @@ def _wrap_toolbar(bar):
                 over.update(str(w) for w, _ in g)
             else:
                 used += n
-        if over == state["over"]:
+        hidden = frozenset(str(w) for w, _ in items if getattr(w, "_wrap_hidden", False))
+        if (over, hidden) == state["over"]:
             return
-        state["over"] = over
+        state["over"] = (over, hidden)
         for w, _ in items:
             w.pack_forget()
         if over:
@@ -525,7 +528,8 @@ def _wrap_toolbar(bar):
         else:
             ovf.pack_forget()
         for w, info in items:
-            w.pack(in_=ovf if str(w) in over else bar, **info)
+            if str(w) not in hidden:
+                w.pack(in_=ovf if str(w) in over else bar, **info)
 
     pending = {"job": None}
 
@@ -648,6 +652,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.overlay_runs = tk.BooleanVar(value=bool(_vp.get("overlay_runs", False)))
         # baseline correction of every trace shown -- and of what a drag measures
         self.baseline_corr = tk.BooleanVar(value=bool(_vp.get("baseline_correct", False)))
+        # smoothing of what is shown (and measured by a drag): off unless ticked
+        from analyzer_core import SMOOTH_METHODS, SMOOTH_WINDOWS
+        self.smooth_on = tk.BooleanVar(value=bool(_vp.get("smooth", False)))
+        _sm = _vp.get("smooth_method", "Savitzky-Golay")
+        self.smooth_method = tk.StringVar(
+            value=_sm if _sm in SMOOTH_METHODS else "Savitzky-Golay")
+        _sw = _vp.get("smooth_window", 7)
+        self.smooth_window = tk.IntVar(
+            value=_sw if _sw in SMOOTH_WINDOWS else 7)
         try:
             _bw = int(_vp.get("baseline_window", 101))
         except (TypeError, ValueError):
@@ -880,6 +893,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
                         self.area_mode = was
                 if self._unsaved_picks():          # the save was cancelled
                     return
+        # an Add data folder window still open goes with the program
+        self._close_folder_picker()
         try:
             if getattr(self, "_align_save_job", None) is not None:
                 self.after_cancel(self._align_save_job)
@@ -1171,6 +1186,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         view_m.add_checkbutton(label="Baseline correction", variable=self.baseline_corr,
                                command=self._baseline_changed)
         view_m.add_command(label="Baseline window…", command=self._ask_baseline_window)
+        view_m.add_checkbutton(label="Smoothing", variable=self.smooth_on,
+                               command=self._smooth_changed)
+        view_m.add_cascade(label="Smoothing method", menu=self._smooth_menu(view_m))
         self.plate_map_on = tk.BooleanVar(
             value=bool(mark_library.load_prefs().get("plate_map_docked", False)))
         view_m.add_checkbutton(label="Plate map", variable=self.plate_map_on,
@@ -1594,10 +1612,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # Ch5.. switches: built now, packed only when a file has those channels
         self._extra_cbs = []
         for i in range(len(CHANNEL_ORDER), MAX_CHANNELS):
-            self._extra_cbs.append(tk.Checkbutton(
+            xcb = tk.Checkbutton(
                 chan_bar, text=f" Ch{i + 1} ", variable=self.chan_show[i],
                 command=self._chan_changed, bg="#F2F4F7", fg="#000000",
-                activebackground="#F2F4F7", selectcolor="white"))
+                activebackground="#F2F4F7", selectcolor="white")
+            # packed now so the wrapping bar keeps them after Ch4; hidden
+            # (taken out again below) until a file has that channel
+            xcb.pack(side=tk.LEFT, padx=2)
+            xcb._wrap_hidden = True
+            self._extra_cbs.append(xcb)
         self._extra_shown = 0
         # the bar starts out indexed A,C,G,T; relabel to the run's dye order
         self._refresh_channel_labels()
@@ -1615,8 +1638,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
             bg="#F2F4F7", activebackground="#F2F4F7", selectcolor="white",
             command=self.redraw)
         self._time_btn.pack(side=tk.LEFT, padx=(8, 2))
+        # wide enough for the longest scheme name ("Seq ET primer (A·C·T·G)")
         self.theme_cb = ttk.Combobox(
-            chan_bar, textvariable=self.theme, width=12, state="readonly",
+            chan_bar, textvariable=self.theme, state="readonly",
+            width=max(len(t) for t in TRACE_THEMES) + 1,
             values=list(TRACE_THEMES))
         self.theme_cb.pack(side=tk.RIGHT, padx=(2, 4))
         self.theme_cb.bind("<<ComboboxSelected>>", lambda e: self.redraw())
@@ -1631,6 +1656,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # cutting off Reset view, Plate map, Tour...
         for bar in (chan_bar, self.view_bar):
             _wrap_toolbar(bar)
+        for xcb in self._extra_cbs:
+            xcb.pack_forget()
 
         # Graphs above, the table for the current mode below, with a sash the
         # user can drag; the lower pane is taken away when it has nothing to
@@ -1769,6 +1796,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
                         ).pack(side=tk.LEFT, padx=4)
         ttk.Checkbutton(bar, text="Baseline", variable=self.baseline_corr,
                         command=self._baseline_changed).pack(side=tk.LEFT, padx=4)
+        # Smooth: the tick turns it on, the ▾ beside it picks how
+        sm = ttk.Checkbutton(bar, text="Smooth", variable=self.smooth_on,
+                             command=self._smooth_changed)
+        sm.pack(side=tk.LEFT, padx=(4, 0))
+        smb = ttk.Menubutton(bar, text="▾", width=2)
+        smb["menu"] = self._smooth_menu(smb)
+        smb.pack(side=tk.LEFT, padx=(0, 4))
+        smb._wrap_glue = True
+        self._smooth_btn = smb
+        ToolTip(sm, lambda: self._smooth_text())
+        ToolTip(smb, "Smoothing method and window (scans)")
         ttk.Button(bar, text="⟲ Reset view",
                    command=self._reset_zoom).pack(side=tk.RIGHT, padx=4)
         # Plate map and Align sit in the channel bar, which has room to spare;
@@ -2475,9 +2513,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.file_list.selection_clear(0, tk.END)
         self._after_runs_changed()
 
-    def _pick_folders(self) -> List[Path]:
-        """Pick one or more folders. Prefer zenity (a proper picker where you
-        can Ctrl-click several folders); fall back to the Tk chooser."""
+    def _pick_folders(self, done) -> None:
+        """Pick one or more folders and call ``done(paths)`` (an empty list
+        when cancelled).  Prefer zenity (a proper picker where you can
+        Ctrl-click several folders); fall back to the Tk chooser.
+
+        zenity runs beside the window, not in its place: the main window
+        keeps drawing and answering while the picker is open, and quitting
+        closes the picker too (it used to freeze the window, and a click on
+        Quit waited and quit just after a folder was picked)."""
         start = str(self._folder_paths[-1].parent) if self._folder_paths else ""
         if shutil.which("zenity"):
             cmd = ["zenity", "--file-selection", "--directory", "--multiple",
@@ -2486,22 +2530,71 @@ class LimoncelloAnalyzerApp(tk.Tk):
             if start:
                 cmd.append(f"--filename={start}/")
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
-                if r.returncode != 0:
-                    return []
-                return [Path(p) for p in r.stdout.splitlines() if p.strip()]
-            except Exception:
-                pass
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, text=True)
+            except Exception:                              # noqa: BLE001
+                proc = None
+            if proc is not None:
+                self._folder_picker = proc
+                self.status_var.set("Add data folder: choose in the folder window "
+                                    "(Cancel there to stop)")
+
+                def poll():
+                    if getattr(self, "_folder_picker", None) is not proc:
+                        return                  # closed by quitting
+                    if proc.poll() is None:
+                        self._picker_job = self.after(150, poll)
+                        return
+                    self._folder_picker = self._picker_job = None
+                    out = proc.communicate()[0] or ""
+                    if proc.returncode != 0:            # Cancel or the window closed
+                        out = ""
+                    if not out:
+                        self.status_var.set("Add data folder: cancelled")
+                    done([Path(x) for x in out.splitlines() if x.strip()])
+                self._picker_job = self.after(150, poll)
+                return
         d = filedialog.askdirectory(parent=self,
                                     title="Select a folder with run folders "
                                           "(rsd / scf / ab1 / text)")
-        return [Path(d)] if d else []
+        done([Path(d)] if d else [])
+
+    def _close_folder_picker(self) -> bool:
+        """Close the Add data folder window if it is open; True if it was."""
+        proc = getattr(self, "_folder_picker", None)
+        self._folder_picker = None
+        job = getattr(self, "_picker_job", None)
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass
+            self._picker_job = None
+        if proc is None or proc.poll() is not None:
+            return False
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except Exception:                                  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:                              # noqa: BLE001
+                pass
+        return True
 
     def add_folder(self):
         # A folder that holds many runs (e.g. an OY collection) loads every
         # run; selecting a single run folder loads just that run. Several
         # folders can be picked at once.
-        roots = self._pick_folders()
+        proc = getattr(self, "_folder_picker", None)
+        if proc is not None and proc.poll() is None:
+            self.status_var.set("The Add data folder window is already open: pick "
+                                "a folder there, or Cancel it")
+            self.bell()
+            return
+        self._pick_folders(self._add_picked_folders)
+
+    def _add_picked_folders(self, roots):
         if not roots:
             return
         total_added = 0
@@ -3011,6 +3104,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
             view_mode=self.view_mode.get(),
             baseline_correct=bool(self.baseline_corr.get()),
             baseline_correct_window=self._baseline_window(),
+            display_smooth=bool(self.smooth_on.get()),
+            display_smooth_method=self.smooth_method.get(),
+            display_smooth_window=int(self.smooth_window.get()),
             signal_start=int(self.scan_start.get()),
             signal_end=int(self.scan_end.get()),
         )
@@ -6938,14 +7034,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 dye = dyes.get(ci) or ""
                 cb.config(text=f"Ch{ci} {dye}".strip(),
                           fg=_dye_color(dye) if dye else "#000000")
-                if j >= self._extra_shown:
-                    anchor = getattr(self, "_cur_btn", None)
-                    if anchor is not None:
-                        cb.pack(side=tk.LEFT, padx=2, before=anchor)
-                    else:
-                        cb.pack(side=tk.LEFT, padx=2)
-            elif j < self._extra_shown:
-                cb.pack_forget()
+                cb._wrap_hidden = False
+            else:
+                cb._wrap_hidden = True
+        if want != self._extra_shown:
+            reflow = getattr(self._chan_bar, "_wrap_reflow", None)
+            if reflow is not None:
+                reflow()
         self._extra_shown = want
 
     def _refresh_channel_buttons(self):
@@ -7275,6 +7370,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
                              "bg_photo": bool(self.bg_photo.get()),
                              "baseline_correct": bool(self.baseline_corr.get()),
                              "baseline_window": int(self._baseline_window()),
+                             "smooth": bool(self.smooth_on.get()),
+                             "smooth_method": self.smooth_method.get(),
+                             "smooth_window": int(self.smooth_window.get()),
                              "n_graphs": int(self._graph_count())}
             mark_library.save_prefs(prefs)
         except Exception:                                  # noqa: BLE001
@@ -7336,6 +7434,54 @@ class LimoncelloAnalyzerApp(tk.Tk):
         except Exception:                                  # noqa: BLE001
             pass
 
+    def _smooth_menu(self, parent):
+        """Method (radio) and window (radio) of the display smoothing;
+        picking either turns smoothing on."""
+        from analyzer_core import SMOOTH_METHODS, SMOOTH_WINDOWS
+        m = tk.Menu(parent, tearoff=0)
+        for name, what in SMOOTH_METHODS.items():
+            m.add_radiobutton(label=f"{name}  -  {what}", variable=self.smooth_method,
+                              value=name, command=lambda: self._smooth_changed(turn_on=True))
+        m.add_separator()
+        sub = tk.Menu(m, tearoff=0)
+        for w in SMOOTH_WINDOWS:
+            sub.add_radiobutton(label=f"{w} scans", variable=self.smooth_window, value=w,
+                                command=lambda: self._smooth_changed(turn_on=True))
+        m.add_cascade(label="Window", menu=sub)
+        m.add_separator()
+        m.add_checkbutton(label="Smoothing on", variable=self.smooth_on,
+                          command=self._smooth_changed)
+        return m
+
+    def _smooth_text(self) -> str:
+        if not self.smooth_on.get():
+            return "Smooth the shown traces (off). ▾ picks the method and window."
+        return (f"Smoothing on: {self.smooth_method.get()}, {self.smooth_window.get()} scans. "
+                "Only the picture and drag areas; base calls and genotypes use the raw trace.")
+
+    def _smooth_changed(self, turn_on=False):
+        """Smoothing on/off or a new method/window: like the baseline, the
+        traces are redrawn and the drags measured again on what is shown."""
+        if turn_on:
+            self.smooth_on.set(True)
+        self._bc_cache.clear()
+        self._save_view_prefs()
+        n = 0
+        for pk in list(getattr(self, "_area_pickers", {}).values()):
+            try:
+                n += pk.remeasure()
+            except Exception:                              # noqa: BLE001
+                pass
+        self.status_var.set(
+            (f"Smoothing on: {self.smooth_method.get()}, {self.smooth_window.get()} scans"
+             if self.smooth_on.get() else "Smoothing off")
+            + (f"; {n} drag(s) measured again" if n else ""))
+        self.redraw()
+        try:
+            self._sync_pick_table()
+        except Exception:                                  # noqa: BLE001
+            pass
+
     def _ask_baseline_window(self):
         from tkinter import simpledialog
         v = simpledialog.askinteger(
@@ -7350,15 +7496,24 @@ class LimoncelloAnalyzerApp(tk.Tk):
     def _drag_trace(self, doc):
         """(channels, label) a drag measures: the loaded channels, baseline
         corrected exactly as displayed when that is on."""
-        if not self.baseline_corr.get():
+        bl, sm = bool(self.baseline_corr.get()), bool(self.smooth_on.get())
+        if not bl and not sm:
             return doc.acgt, "none"
-        from analyzer_core import baseline_correct
+        from analyzer_core import baseline_correct, smooth_display
         w = self._baseline_window()
-        key = (id(doc), w)
+        how = (self.smooth_method.get(), int(self.smooth_window.get())) if sm else None
+        key = (id(doc), w if bl else None, how)
         y = self._bc_cache.get(key)
         if y is None:
-            y = self._bc_cache[key] = baseline_correct(np.asarray(doc.acgt, float), w)
-        return y, f"window {w}"
+            y = np.asarray(doc.acgt, float)
+            if how:
+                y = smooth_display(y, *how)
+            if bl:
+                y = baseline_correct(y, w)
+            self._bc_cache[key] = y
+        label = "; ".join(([f"window {w}"] if bl else [])
+                          + ([f"smoothed {how[0]} {how[1]}"] if how else []))
+        return y, label
 
     def _view_option_changed(self, redraw=False):
         self._save_view_prefs()

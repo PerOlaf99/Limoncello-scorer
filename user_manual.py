@@ -42,7 +42,7 @@ Fluorescence is shown in volts (V); the instrument current in µA.
 New here? Open a folder (File ▸ Add data folder…), click a well in the Samples list, and roll the mouse wheel over the graph to zoom."""),
 
     ("Quick start: viewing traces", """\
-1. File ▸ Add data folder… and choose a run folder — or a parent folder holding a whole project. Its runs appear under Data folders; double-click a run (or select several and press Enter / ▼ List files) to list its files under Samples / files.
+1. File ▸ Add data folder… and choose a run folder — or a parent folder holding a whole project. Its runs appear under Data folders; double-click a run (or select several and press Enter / ▼ List files) to list its files under Samples / files. The folder window opens beside the main window, which keeps working while it is open; pressing Ctrl+O again does not open a second one, and Quit closes it too.
 2. Click a well. Ctrl-click or Shift-click to select several, then set **Graphs** in the view bar to how many to stack (1–12).
 3. Zoom with the mouse wheel on the graph; drag to zoom to a range; double-click to reset. (All gestures: Moving around the graphs.)
 4. Page through the plate with ↓ / ↑ (or ← / →, PgDn / PgUp). The view bar shows which wells are on screen, e.g. “A01–A04 · 4 of 96 files”.
@@ -122,6 +122,7 @@ The view bar
 • **Y scale**: **Shared** — one height scale for all graphs, to compare wells. **Each graph** — every graph scaled to its own peaks, so a weak well is not flattened by a strong one.
 • **Fit Y to view** — the height follows the scans on screen, so zooming into a region also scales up to its peaks.
 • **Baseline** — baseline correction on/off: the slow background (broader than the window, View → Baseline window…, 101 scans by default) is taken off every trace shown. A peak-area drag then measures the corrected trace too, and drags already made are measured again; the saved areas say which (baseline_correction column). The background depends only on the window, not on where a drag starts or stops — a more objective area.
+• **Smooth ▾** — smoothing of the traces shown, before the baseline is taken off. The tick turns it on; ▾ (or View → Smoothing method) picks the method — Savitzky-Golay (keeps peak heights and widths; the default), Moving average, Gaussian or Median (removes spikes) — and the window, 3–31 scans (7 by default). Picking a method or window turns smoothing on. Drags measure the smoothed trace and are measured again; base calling and genotyping always read the unsmoothed trace. Remembered between sessions.
 • **Overlay runs** — one graph per well with every run of that plate on top (Run01 solid, Run02 dashed, Run03 dotted, Run04 dash-dot). Runs of one plate are folders whose names differ only by a trailing RunNN. ↓ / ↑ then page whole wells.
 • **▦ Plate** — the plate map (see View menu).
 • **⟲ Reset view** — back to the whole trace.

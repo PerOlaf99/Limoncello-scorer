@@ -122,6 +122,11 @@ class AnalysisSettings:
     # slow background broader than this many scans is taken off every trace
     baseline_correct: bool = False
     baseline_correct_window: int = 101
+    # Smoothing of what is shown (and measured by a drag), before the
+    # baseline is taken off; see SMOOTH_METHODS
+    display_smooth: bool = False
+    display_smooth_method: str = "Savitzky-Golay"
+    display_smooth_window: int = 7
 
     # AnalysisSettings fields that map 1:1 onto real track_bases kwargs.
     # (Every name here is accepted by the vendored cimarron_basecaller; knobs
@@ -1229,7 +1234,46 @@ def baseline_correct(y: np.ndarray, width: int = BASELINE_CORRECT_WINDOW) -> np.
     return y - background_baseline(y, width)
 
 
+# Smoothing of the shown traces: name -> what it does (menu tooltip text)
+SMOOTH_METHODS = {
+    "Savitzky-Golay": "fits a curve over the window: noise goes, peak heights and widths stay",
+    "Moving average": "plain mean over the window: smooth, but tall narrow peaks drop",
+    "Gaussian": "bell-weighted mean (window = about 4 sigma): soft, few ripples",
+    "Median": "middle value of the window: removes spikes, keeps edges",
+}
+SMOOTH_WINDOWS = (3, 5, 7, 9, 11, 15, 21, 31)
+
+
+def smooth_display(y: np.ndarray, method: str = "Savitzky-Golay", window: int = 7) -> np.ndarray:
+    """*y* ((n,) or (n, k), smoothed along the scans) with the chosen
+    :data:`SMOOTH_METHODS` filter over *window* scans (made odd, at least 3).
+    For the eye and for drags only: base calling and genotyping read the
+    unsmoothed trace."""
+    y = np.asarray(y, float)
+    if y.size == 0 or y.shape[0] < 3:
+        return y
+    w = max(3, int(window)) | 1
+    w = min(w, y.shape[0] if y.shape[0] % 2 else y.shape[0] - 1)
+    if w < 3:
+        return y
+    if method == "Moving average":
+        from scipy.ndimage import uniform_filter1d
+        return uniform_filter1d(y, w, axis=0, mode="nearest")
+    if method == "Gaussian":
+        from scipy.ndimage import gaussian_filter1d
+        return gaussian_filter1d(y, w / 4.0, axis=0, mode="nearest", truncate=2.0)
+    if method == "Median":
+        from scipy.ndimage import median_filter
+        size = (w,) + (1,) * (y.ndim - 1)
+        return median_filter(y, size=size, mode="nearest")
+    from scipy.signal import savgol_filter
+    return savgol_filter(y, w, min(3, w - 1), axis=0, mode="interp")
+
+
 def _with_baseline(arr: np.ndarray, settings: AnalysisSettings) -> np.ndarray:
+    if getattr(settings, "display_smooth", False) and np.size(arr):
+        arr = smooth_display(arr, getattr(settings, "display_smooth_method", "Savitzky-Golay"),
+                             getattr(settings, "display_smooth_window", 7))
     if getattr(settings, "baseline_correct", False) and np.size(arr):
         return baseline_correct(arr, getattr(settings, "baseline_correct_window",
                                              BASELINE_CORRECT_WINDOW))
