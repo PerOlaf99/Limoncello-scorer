@@ -644,7 +644,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.fit_y = tk.BooleanVar(value=bool(_vp.get("fit_y", True)))
         self.always_table = tk.BooleanVar(value=bool(_vp.get("always_table", False)))
         # a picture behind the empty view: a choice, off unless asked for
-        self.bg_photo = tk.BooleanVar(value=bool(_vp.get("bg_photo", False)))
+        # the nature photos behind the empty view are on unless turned off
+        self.bg_photo = tk.BooleanVar(value=bool(_vp.get("bg_photo", True)))
         self.overlay_runs = tk.BooleanVar(value=bool(_vp.get("overlay_runs", False)))
         # baseline correction of every trace shown -- and of what a drag measures
         self.baseline_corr = tk.BooleanVar(value=bool(_vp.get("baseline_correct", False)))
@@ -8129,8 +8130,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
             if bg is not None:
                 ax.set_position([0, 0, 1, 1])
                 ax.imshow(bg, extent=[0, 1, 0, 1], aspect="auto")
-                ax.text(0.5, 0.96, "Select wells from the list",
-                        ha="center", va="top", fontsize=15, color="#1A1A1A", bbox=box)
+                # the same next-step hint as without the photo, at the top
+                ax.text(0.5, 0.96, self._empty_view_text(),
+                        ha="center", va="top", fontsize=12, color="#1A1A1A",
+                        linespacing=1.5, bbox=box)
             else:
                 ax.text(0.5, 0.5, self._empty_view_text(),
                         ha="center", va="center", fontsize=12, color="#1A1C22",

@@ -51,8 +51,9 @@ show the GUI before step 1, and the `after_step1_*` files after it.
 - **Look:**
   - the tall banner became a small lime tag in the menu row;
   - the sample list is white, with a lime selection;
-  - the empty view says what to do next, and the photo is opt-in
-    (View ▸ Photo behind the empty view);
+  - the empty view says what to do next; the nature photo behind it is on
+    by default again (Per liked it; View ▸ Photo behind the empty view turns
+    it off), with the same hint on top;
   - the tour interval is in seconds everywhere;
   - plot text is 8/7 pt, and the figure uses the screen's dpi.
 - **Left open in step 1:**
