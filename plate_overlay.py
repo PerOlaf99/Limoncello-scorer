@@ -142,12 +142,17 @@ class PlateOverlay:
         NavigationToolbar2Tk(self.canvas, tb).update()
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True, padx=8, pady=2)
         self.canvas.mpl_connect("pick_event", self._picked)
+        # the same mouse as the main graphs: wheel zooms across, Ctrl+wheel
+        # zooms the height, Shift+wheel pans; double-click resets the view
+        self.canvas.mpl_connect("scroll_event", self._wheel)
+        self.canvas.mpl_connect("button_press_event", self._dbl)
         self.note = ttk.Label(self.win, foreground="#555", padding=(8, 0, 8, 2), justify=tk.LEFT)
         self.note.pack(fill=tk.X)
         hint = ttk.Label(self.win, foreground="#555", padding=(8, 0, 8, 8), text=(
             "Every well on the plate's own time axis, aligned on its internal standard; "
             "colour = the call in the genotyping table (your corrections included). "
-            "Click a trace to show that well."))
+            "Click a trace to show that well. Wheel zooms, Ctrl+wheel zooms the height, "
+            "Shift+wheel pans, double-click resets."))
         hint.pack(fill=tk.X)
         for lbl in (self.note, hint):
             lbl.bind("<Configure>", lambda e, l=lbl: l.configure(wraplength=max(200, e.width - 16)))
@@ -288,6 +293,37 @@ class PlateOverlay:
         self.fig.tight_layout()
         self.canvas.draw_idle()
         self.note.config(text=data["note"])
+
+    def _wheel(self, event):
+        """Zoom or pan with the wheel around the pointer."""
+        ax = self.ax
+        if event.inaxes is not ax or event.xdata is None:
+            return
+        f = 0.8 if event.button == "up" else 1.25
+        key = (event.key or "").lower()
+        if "control" in key or "ctrl" in key:
+            lo, hi = ax.get_ylim()
+            ax.set_ylim(lo, lo + (hi - lo) * f)
+        elif "shift" in key:
+            lo, hi = ax.get_xlim()
+            d = (hi - lo) * 0.15 * (-1 if event.button == "up" else 1)
+            ax.set_xlim(lo + d, hi + d)
+        else:
+            lo, hi = ax.get_xlim()
+            x = event.xdata
+            ax.set_xlim(x - (x - lo) * f, x + (hi - x) * f)
+        self.canvas.draw_idle()
+
+    def _dbl(self, event):
+        if not getattr(event, "dblclick", False) or not self._last:
+            return
+        xlim = self._last[1].get("xlim")
+        if xlim:
+            self.ax.set_xlim(*xlim)
+        self.ax.relim()
+        self.ax.autoscale(axis="y")
+        self.ax.set_ylim(bottom=0)
+        self.canvas.draw_idle()
 
     def _picked(self, event):
         w = event.artist.get_gid()

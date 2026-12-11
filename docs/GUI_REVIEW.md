@@ -168,14 +168,47 @@ Scrollbars and layout:
   comments, Dye-overlap matrix;
 - default window fits the screen; minimum 960×640.
 
+Third batch, same day (tests `tests/test_gui_coherence.py`):
+- Space starts / stops the tour anywhere in the main window, and Home resets
+  the view, but neither while typing in a text field (`_typing`);
+- every dialog closes with Esc or Ctrl+W through its own close action (the
+  settings window still only hides); F1 in a dialog opens the manual;
+  Ctrl+S saves in the CTCE and run-comment windows (`_dialog_close_key`);
+- Show hidden (Samples list) brings hidden wells back; the count is shown;
+- View ▸ Wrap rows ticks the real setting (no stale tick);
+- plate overlay: wheel / Ctrl+wheel / Shift+wheel zoom and pan, double-click
+  resets;
+- names: Base-call everywhere, "standard" instead of "IS" in menu items
+  (Mark standard in shown wells, Show marked standard wells…),
+  Semi-automatic, About text;
+- new menu items for things the engines could do: Auto genotyping ▸ Library
+  contents…, Base calling ▸ QC report of selected wells… (`scorer.well_qc`,
+  HTML opens in the browser), Fragment analysis ▸ Sized peaks table…
+  (sortable, ladder bands on request, warnings listed, double-click shows
+  the well), installed parts in Help ▸ About (`environment_report`), and
+  the leftover crosstalk with / without the matrix in the dye-overlap window
+  (`spectral.leftover_crosstalk`, also used by `matrix_check.py`);
+- hand-picked peaks get a call: a "call" column in the pick table and in the
+  saved peaks (`scorer.score_rows`), plus an HTML report (one genotype per
+  well) as a save option;
+- Help ▸ Keyboard shortcuts (Ctrl+/) lists the hidden gestures too; the
+  manual's key table was brought in line;
+- paging: `_tight_layout` remembers the margins per grid / window size /
+  tick-label width (page change 1.56 s → 1.09 s with 12 graphs on the home
+  PC; cached margins within tight_layout's own run-to-run spread), and held
+  arrow keys draw once where paging stops (`_request_redraw`).
+
+Not changed on purpose: Genotype plate and Auto-genotype sample window stay
+two commands (two engines: plate vote / templates vs a standard learned from
+marks); they now share one result set, and the manual says when to use which.
+
 Still open from the second review (reports kept in the session scratchpad;
 summary here):
-- **speed:** cache the figure layout (`tight_layout` is ~60 % of a 1.1–1.5 s
-  page change) and coalesce redraws while ↓ is held; blit cursors and
-  decimate traces on wheel/hover (~0.35 s per frame now);
-- **shortcuts:** Esc / Ctrl+W in every dialog, Ctrl+F find well, Ctrl+C copy
-  table rows, F2 edit a call, click-to-sort columns, Show hidden wells;
-  settle Alt+← (slides a graph) before step 3 uses it for zoom back;
+- **speed:** blit cursors and decimate traces on wheel / hover (~0.35 s per
+  frame now); reuse the axes between pages (the rest of the 1.1 s);
+- **shortcuts:** Ctrl+F find well, Ctrl+C copy table rows, F2 edit a call,
+  click-to-sort in the genotyping table; settle Alt+← (slides a graph)
+  before step 3 uses it for zoom back;
 - **files:** remember Data folders between sessions, Open recent; one File
   menu with an Export submenu; the zenity folder picker blocks the window;
 - **readability:** one type scale with a 9 pt floor (plate map and some plot
@@ -190,9 +223,7 @@ summary here):
   and overlay, dead code (`library_show`, `_help_parts`,
   `_gen_std_batch_progress`, `force=` on `_plate_map_refresh`, the
   `BASECALLER_VERSIONS` import);
-- **forgotten features:** hand-picked peaks never become a call in the GUI
-  (`scorer.score_rows` / `html_report` are CLI only); sized peaks have no
-  table view.
+- **tidy-up (dead code):** `library_show` is now used; the rest above stays.
 
 ## Report 1: layout and visual design
 

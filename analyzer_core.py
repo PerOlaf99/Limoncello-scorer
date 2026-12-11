@@ -1141,7 +1141,7 @@ def run_basecall(doc: TraceDocument, settings: AnalysisSettings) -> TraceDocumen
     except TypeError as exc:                            # pragma: no cover
         raise RuntimeError(
             f"basecaller rejected the settings ({exc}); choose a preset under "
-            "Base calling -> Basecall settings.") from exc
+            "Base calling -> Base-call settings.") from exc
     doc.sequence = seq
     doc.peak_positions = [int(b.position) for b in bands]
     doc.qualities = list(quals) if quals is not None else []

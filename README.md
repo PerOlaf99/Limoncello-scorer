@@ -17,7 +17,7 @@ The full user manual, with quick starts for each job, is in the app:
 | Plate overlay: every well of a run in one graph, aligned on its internal standard, coloured by call | Yes — View → Plate overlay (aligned on standard)… |
 | Views: raw / processed / base-called / sequencing trace (ESD peaks) / wrap | Yes — View menu |
 | Basecaller versions | `mb1000_accuracy`, `mb1000_length`, `mb4000_accuracy`, `mb4000_length`, `pos_bonus07`, `pos_profile`, `hz_soften`, `raw_peaks` |
-| Advanced params (knobs) | Base calling → ⚙ Basecall settings… (dialog) |
+| Advanced params (knobs) | Base calling → ⚙ Base-call settings… (dialog) |
 | Wrap rows, tour interval | View menu |
 | Per-graph label | Well in bold + run name, in each plot's top-left |
 | Plate map (96 / 384 wells, coloured by call; click to show wells) | Yes — ▦ Plate in the view bar / View → Plate map… |
@@ -112,7 +112,7 @@ To try it immediately: **File → Add data folder** →
 1. **File → Add data folder** → select a directory of `.rsd` files (add more folders if needed).
 2. Select one or more wells in the list; set **Graphs** in the view bar above the plots.
 3. Choose **View** (raw / processed / called / ESD peaks / wrap).
-4. Pick a **basecaller version**; rarely-needed tuning lives in **Base calling → ⚙ Basecall settings…** → *Apply + redraw* or *Basecall selected*. Ran the call on fragment/genotyping data by mistake? **Base calling → Remove base calls**.
+4. Pick a **basecaller version**; rarely-needed tuning lives in **Base calling → ⚙ Base-call settings…** → *Apply + redraw* or *Basecall selected*. Ran the call on fragment/genotyping data by mistake? **Base calling → Remove base calls**.
 5. Inspect sequence pane; **File → Export sequence (FASTA)** for BLAST.
 
 ## Navigating the plot
@@ -216,7 +216,7 @@ Things to know:
 
 ## Basecaller versions
 
-The settings dialog (Base calling → ⚙ Basecall settings…) offers four
+The settings dialog (Base calling → ⚙ Base-call settings…) offers four
 callers by plain name; the internal preset names stay valid in saved settings
 and on the command line (`sequence_analyzer.CALLER_CHOICES` / `CALLER_ALIASES`;
 parameters in `configs.py`).
@@ -239,7 +239,7 @@ called peak's height scaled 0–100, not an error probability.
 **Dye order is per run.** A run's own files declare it when they can
 (sequencing `.rsd` files name the base on each channel, e.g. TGCA for the
 MB1000 M13 runs) and that is used automatically. Runs that declare nothing
-(genotyping runs) use the general setting under ⚙ Basecall settings →
+(genotyping runs) use the general setting under ⚙ Base-call settings →
 Dye / channel — default **ACTG** (MegaBACE: Ch1=A, Ch2=C, Ch3=T, Ch4=G);
 DYEnamic runs are **TGCA**. **Comments → Dye order of this run…** overrides it
 for one run, and **Comments → Run info…** says which order a well uses and why.
@@ -250,7 +250,7 @@ The palette combo box (top of the plot area, near the **Channels:** toggles)
 and **View → Trace colors** control the trace colors. Traces are drawn in the
 run's **physical channel order** (Ch1..Ch4) — the first tick is always the
 first channel — each labelled by the base it carries (that base order is the
-chemistry under **⚙ Basecall settings → Dye/channel → Base order**, default
+chemistry under **⚙ Base-call settings → Dye/channel → Base order**, default
 **ACTG**).
 
 **Classic (default)** is the MegaBACE software look — colors **fixed per base

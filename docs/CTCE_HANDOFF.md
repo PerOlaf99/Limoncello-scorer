@@ -452,5 +452,12 @@ Before merging to `main`:
    at `#13`) were skipped at home;
 3. look at the window once: the new sidebar panes and table scrollbars.
 
-Next, from the open list in `docs/GUI_REVIEW.md`: paging speed (cache the
-figure layout), then text size / theme, then shortcuts and Open recent.
+A third batch the same day fixed the remaining "does not do what it says"
+items (Space / Home while typing, Esc in every dialog, Show hidden, Wrap
+rows tick, overlay wheel zoom, naming), added menu items for engine features
+(Library contents, QC report, Sized peaks table, installed parts in About,
+dye-overlap crosstalk), calls from hand-picked peaks, and faster paging;
+see `docs/GUI_REVIEW.md`, "Third batch".
+
+Next, from the open list in `docs/GUI_REVIEW.md`: text size / theme, then
+Ctrl+F / Ctrl+C / F2 and Open recent, then the menu tree.

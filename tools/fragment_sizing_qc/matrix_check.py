@@ -12,16 +12,8 @@ import spectral  # noqa: E402
 
 
 def leftover(chans, m, cut=1000):
-    vals = []
-    for x in chans.values():
-        y = m.correct(x) if m is not None else x
-        for v, _w in spectral.peak_signatures(x, cut):
-            pass
-        sig = spectral.peak_signatures(y, cut)
-        for v, _w in sig:
-            o = np.sort(v)[-2]          # strongest channel after its own
-            vals.append(o)
-    return np.median(vals), np.percentile(vals, 90), len(vals)
+    """(median, 90th percentile, n) -- see spectral.leftover_crosstalk."""
+    return spectral.leftover_crosstalk(chans, m, cut) or (float("nan"), float("nan"), 0)
 
 
 def main(folder, order=None):

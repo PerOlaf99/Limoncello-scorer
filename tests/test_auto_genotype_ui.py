@@ -410,7 +410,7 @@ def test_double_click_edits_a_call_and_the_export_writes_the_override(
 def test_marks_alone_are_enough_to_genotype_the_whole_plate(app):
     """Mark a few wells, press Auto, get the plate back -- no extra step.
 
-    Semi automatic standard… was a separate requirement nobody enforced, so
+    Semi-automatic standard… was a separate requirement nobody enforced, so
     marking the IS and running Auto gave the marked wells and a wall of
     no-calls.  Auto now fits the same model from the same marks itself and
     writes the placements into the pick table, so the two hand marks carry
@@ -480,7 +480,7 @@ def test_the_marked_wells_report_counts_and_lists_the_marks(app, monkeypatch):
 
 def test_the_marked_wells_is_a_menu_item(app):
     gen = _find_genotyping_menu(app)
-    assert ("command", "Marked IS wells…") in _entries(gen), _entries(gen)
+    assert ("command", "Show marked standard wells…") in _entries(gen), _entries(gen)
 
 
 def test_auto_targets_falls_back_to_the_whole_sample_window(app):
