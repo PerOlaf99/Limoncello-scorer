@@ -422,3 +422,35 @@ python3 ctce_marks_benchmark.py --data "<folder with the run folders>" \
 - `tests/test_ctce.py`: 17 tests (+ Homo1 marked static by the other temperature, a bump on Homo2's rise, merging heteroduplexes as one area, doublets paired in order, width stopping at a valley).
   - The synthetic species test now expects the drag convention for overlapping heteroduplexes (the sum reads low).
 - The full suite passes.
+
+## 2026-12-11: GUI step 2 done on branch `gui-step2-wip`
+
+Step 2 ("one result set") is written and tested on the home PC; see
+`docs/GUI_REVIEW.md`, "Step 2". Genotype plate (Ctrl+G) now feeds the table
+(new genotype column), the plate map (docked in the sidebar, Ctrl+P, "2/4"
+in purple), the overlay and Save. Corrections keep the engine's answer and a
+history, and can be reverted. Tests: `tests/test_one_result_set.py`.
+
+Later the same day a second review (three agents: code health, menus /
+layout / fonts, features / files / shortcuts) was done and its first three
+groups fixed on the same branch; `docs/GUI_REVIEW.md`, "Second review",
+lists what was fixed and what is still open. In short:
+- both genotyping commands keep corrections (`_adopt_results`); Save writes
+  what the table shows; the overlay keeps its zoom after an edit;
+- quitting with unsaved picks asks; Ctrl+S is safe with Caps Lock; sizing
+  saves after it runs; one save dialog (`_ask_save`) suggests
+  run_what_date and remembers folders;
+- sidebar panes with dividers, scrollbars on every list and table, a
+  settings dialog whose buttons stay in view.
+
+Before merging to `main`:
+1. run Genotype plate on 090309Run01 with template REV3L_668 on the work PC
+   (the data disk is not at home) and check that the table, the map and the
+   overlay agree;
+2. run the full suite there too: the 55 tests that need the disk (e.g.
+   `tests/test_auto_genotype_ui.py`, whose column test now expects ispeaks
+   at `#13`) were skipped at home;
+3. look at the window once: the new sidebar panes and table scrollbars.
+
+Next, from the open list in `docs/GUI_REVIEW.md`: paging speed (cache the
+figure layout), then text size / theme, then shortcuts and Open recent.

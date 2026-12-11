@@ -163,7 +163,9 @@ class LadderManager(tk.Toplevel):
         self.geometry("900x460")
         frm = ttk.Frame(self, padding=8)
         frm.pack(fill=tk.BOTH, expand=True)
-        self.tree = ttk.Treeview(frm, columns=self.COLS, show="headings",
+        tf = ttk.Frame(frm)
+        tf.pack(fill=tk.BOTH, expand=True)
+        self.tree = ttk.Treeview(tf, columns=self.COLS, show="headings",
                                  height=10, selectmode="browse")
         widths = {"name": 190, "vendor": 140, "dye": 70, "bands": 50,
                   "range": 90, "kind": 70, "source": 260}
@@ -171,7 +173,10 @@ class LadderManager(tk.Toplevel):
             self.tree.heading(c, text=c.capitalize())
             self.tree.column(c, width=widths[c], anchor="w",
                              stretch=c in ("name", "source"))
-        self.tree.pack(fill=tk.BOTH, expand=True)
+        ys = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ys.set)
+        ys.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill=tk.BOTH, expand=True)
         self.tree.bind("<<TreeviewSelect>>", self._show)
         self.tree.bind("<Double-1>", lambda e: self.edit())
         self.detail = tk.Text(frm, height=5, wrap="word", relief="flat",

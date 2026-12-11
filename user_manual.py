@@ -47,7 +47,7 @@ New here? Open a folder (File ▸ Add data folder…), click a well in the Sampl
 3. Zoom with the mouse wheel on the graph; drag to zoom to a range; double-click to reset. (All gestures: Moving around the graphs.)
 4. Page through the plate with ↓ / ↑ (or ← / →, PgDn / PgUp). The view bar shows which wells are on screen, e.g. “A01–A04 · 4 of 96 files”.
 5. To compare two runs of the same plate: tick **Overlay runs**. Each graph then shows one well with every run of it on top — Run01 solid, Run02 dashed, Run03 dotted.
-6. **▦ Plate** (or View ▸ Plate map…) shows the run as a 96-well plate coloured by genotype call; click a well, a row letter or a column number to show those wells."""),
+6. **▦ Plate map** (or View ▸ Plate map, Ctrl+P) opens the plate map in the left panel: the run as a 96-well plate coloured by genotype; click a well, a row letter or a column number to show those wells."""),
 
     ("Quick start: base calling", """\
 1. Load the sequencing run and select the wells.
@@ -65,7 +65,11 @@ Automatic, for a whole plate:
 2. Mark the standard by hand in **3–5 wells spread across the plate** (different columns; the standard's spacing drifts across a plate): Manual genotyping ▸ Manual peak picking…, click the four standard peaks in each, then Manual genotyping ▸ Mark peaks as standard….
 3. Auto genotyping ▸ Semi automatic standard… learns the plate's standard from your marks and places it in the other wells.
 4. Auto genotyping ▸ Auto-genotype sample window… calls every well. Results go to the table under the graphs, with a reason for every no-call.
-5. Double-click a call to correct it. Auto genotyping ▸ Save auto-genotype table… saves the table; calls and corrections are also kept in the library/ folder.
+5. Double-click a call or genotype to correct it. Auto genotyping ▸ Save genotyping table… (Ctrl+S) saves the table; calls and corrections are also kept in the library/ folder.
+
+With a template assay (REV3L #668 / #672) or the plate's own vote, no marks are needed:
+1. Auto genotyping ▸ Genotype plate (SNP engine)… (Ctrl+G): pick the runs, the assay and, if needed, the channels.
+2. The table gets a genotype column in allele numbers (1, 2, 1/2, and alleles past 2 such as 2/4); the plate map, the plate overlay and Save show the same answer.
 
 By hand: Manual genotyping ▸ Manual peak picking…, click each peak, then Manual genotyping ▸ Save peaks table…. Manual genotyping ▸ Peak area by drag… lets you draw the baseline yourself."""),
 
@@ -164,9 +168,9 @@ On/off
 • View ▸ Y scale, View ▸ Fit Y to view, View ▸ Overlay runs of the same well, View ▸ Always show table under graphs — as in the view bar.
 
 Plate map
-• View ▸ Plate map… (or ▦ Plate in the view bar) draws one run as a plate — 96 wells, or 384 when the run has wells beyond H or 12 — each coloured by its genotype call: hom-1 blue “1”, hom-2 orange “2”, het green “H”, no-call grey “–”, white = not scored yet, light grey = no file. Wells on screen have a red outline.
+• View ▸ Plate map (Ctrl+P, or ▦ Plate map in the channel bar) opens the plate map in the left panel, between Data folders and Samples; it stays open after a restart until you close it. It draws one run as a plate — 96 wells, or 384 when the run has wells beyond H or 12 — each coloured by its genotype: 1 blue, 2 orange, 1/2 green, a new allele purple with its genotype (“2/4”), no-call grey “–”, white = not scored yet, light grey = no file. Wells on screen have a red outline; a black corner marks a well you corrected, a red dot a flagged well.
 • Click a well to show it; Ctrl-click adds or removes one; click a row letter or a column number to show that whole row or column (Graphs is raised to fit). With Overlay runs on, a click shows that well in every run of the plate.
-• It stays open beside the main window and follows what is on screen and every new call.
+• It follows the run on screen and every new call; the box at its top picks another run.
 
 Channels and colours
 • The channel bar ticks Ch1–Ch4 in the run's physical order, each labelled with the base it carries in the run on screen (runs can differ — see Base calling menu). Hiding a channel hides it everywhere, including from picking and area measurement.
@@ -243,10 +247,11 @@ Areas and fractions
 • Auto genotyping ▸ Semi automatic standard… — learns this plate's internal standard from your marked wells (at least 2; 3–5 spread across the columns is better) and places it in the others. Each placement is reported with how it was found, so position-only finds can be checked.
 • Auto genotyping ▸ Use a saved standard… — gives this plate a standard learned on an earlier plate of the same assay, so it needs no marks of its own. A plate that has marks still fits those first.
 • Auto genotyping ▸ Forget learned standard… — asks, then drops the learned or borrowed standard.
-• Auto genotyping ▸ Auto-genotype sample window… — calls every well in the list (only your selection, if you made one). The table under the graphs shows well, call, fraction, the four duplex areas and their significance, flags and, for a no-call, the reason. Double-click a call or its IS peaks to correct them; corrections are saved.
+• Auto genotyping ▸ Genotype plate (SNP engine)… (Ctrl+G) — genotypes whole runs with the SNP engine: the standard found by the plate's own agreement (“plate vote”) or placed from a template (REV3L_668, REV3L_672…), which also names alleles past 2 (“2/4”). The results fill the same table, plate map, overlay and Save. Running it again keeps your corrections.
+• Auto genotyping ▸ Auto-genotype sample window… — calls every well in the list (only your selection, if you made one). The table under the graphs shows well, call, fraction, the four duplex areas and their significance, flags and, for a no-call, the reason. Double-click a call, genotype or its IS peaks to correct them. Type any genotype (2/4, 4, 1/2…) or pick a call, with an optional note. Corrections are saved, shown in yellow, keep what the engine said, and are listed with their time in the edit window; Revert to engine undoes one. Running the engine again keeps your corrections.
 • Auto genotyping ▸ Channel roles (standard / sample)… — which channel holds the standard and which the sample. A wrong pair does not fail loudly — it scores the sample as the standard — so both on one channel is refused.
 • Auto genotyping ▸ Minimum minor allele for a het… — the smallest minor-allele fraction counted as a heterozygote (0 = the engine's own rule). A smaller second band is reported but not called het. Remembered with the plate.
-• Auto genotyping ▸ Save auto-genotype table… — CSV / .xlsx / JSON.
+• Auto genotyping ▸ Save genotyping table… (Ctrl+S) — everything the table shows, as CSV / .xlsx / JSON, with the genotype, the engine's answer for corrected wells and the edit history.
 • Auto genotyping ▸ Export library for ML… — every stored call and correction as training rows (see MARK_LIBRARY.md).
 • Auto genotyping ▸ CTCE analysis… — cycling temperature CE (see the section CTCE analysis).
 Marks, calls and learned standards are kept in the library/ folder beside the program, so a restart does not lose a marked plate."""),
@@ -330,10 +335,12 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
 
     ("Files and export", """\
 • File ▸ Export sequence (FASTA)… — the called bases per well.
-• File ▸ Export peak table (CSV)… — called bases with scan position and quality.
-• File ▸ Export trace text (V + µA)… — the raw values.
+• File ▸ Export base-call peaks (CSV)… (Ctrl+E) — called bases with scan position and quality.
+• File ▸ Export trace text (V + µA)… — the raw values of every channel.
 • File ▸ Save graph image… — the graphs as PNG, PDF or SVG.
 • File ▸ Save settings JSON… / File ▸ Load settings JSON… — your caller setup.
+• Every save dialog suggests a name (run_what_date) and opens in the folder you last used for that kind of file.
+• Quitting with picked peaks or measured areas that are not saved asks first.
 • library/ (beside the program) holds IS marks, calls, corrections, learned standards and your view preferences. Comment files sit beside the data files."""),
 
     ("Keyboard and mouse", """\
@@ -350,8 +357,9 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   Enter (Scans boxes)      zoom to the typed scan range
   Ctrl+O                   add a data folder    Ctrl+Q   quit
   Ctrl+S                   save the table in use (picks while picking, else auto-genotype)
-  Ctrl+Shift+S             save the graph image Ctrl+E   export the peak table
-  Ctrl+P                   plate map            F5       redraw
+  Ctrl+Shift+S             save the graph image Ctrl+E   export base-call peaks
+  Ctrl+P                   plate map on / off   F5       redraw
+  Ctrl+G                   genotype plate (SNP engine)
   F10 / Alt+letter         open the menus (the underlined letter), arrows to move
   F1                       this manual          F11   full screen / restore
   Esc                      cancel a long job, leave full screen, or leave peak picking

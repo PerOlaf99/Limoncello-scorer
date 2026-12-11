@@ -29,7 +29,7 @@ show the GUI before step 1, and the `after_step1_*` files after it.
 | Step | What | State |
 |---|---|---|
 | 1 | Quick fixes (confirmations, shortcuts, wrapping toolbars, slimmer look) | **done**, `e3628e5` on `main` |
-| 2 | One result set: Genotype plate → table, plate map, overlay, export; "2/4" calls; edit history; docked plate map | **started**, branch `gui-step2-wip` |
+| 2 | One result set: Genotype plate → table, plate map, overlay, export; "2/4" calls; edit history; docked plate map | **done on branch `gui-step2-wip`** (tests `tests/test_one_result_set.py`); check on a real #668 run, then merge |
 | 3 | Review: review queue, answer-key comparison, right-click menu, full undo | to do |
 | 4 | Scale: project file, background jobs, batch runs, reports | to do |
 
@@ -63,63 +63,136 @@ show the GUI before step 1, and the `after_step1_*` files after it.
     failed already before step 1 ("showing 2 of 4" against "2 of 6 files");
   - the Graphs spinbox was seen to jump from 1 to 12; not reproduced.
 
-### Step 2, started (branch `gui-step2-wip`; not tested yet, not merged)
+### Step 2, done on branch `gui-step2-wip` (not merged yet)
 
-Already written in `sequence_analyzer.py`:
-- **Shared genotype helpers** at module level, used by every view:
-  - `genotype_of(row)` and `call_for_genotype(g)` convert between "2/4" and
-    the call;
-  - `snp_table_row(...)` turns a `snp_genotyping.genotype_plate` row into a
-    table row;
-  - `GENOTYPE_CHOICES` lists the genotypes the editor offers.
-- **Auto genotyping ▸ Genotype plate (SNP engine)… (Ctrl+G)**
-  (`genotype_plate_dialog`, `genotype_plate_runs`):
-  - pick the runs, the assay ("plate vote" or a template such as REV3L_668)
-    and the channels, with an optional dye-overlap matrix;
-  - the rows replace that run's rows in `_auto_rows` and the library, and the
-    raw engine rows are kept in `_snp_rows[run]` for the overlay;
-  - `_keep_edits` carries the operator's corrections over a new run and keeps
-    the new engine answer beside them (`engine_call`, `engine_genotype`).
+**Genotype plate (SNP engine)… (Ctrl+G)** (`genotype_plate_dialog`,
+`genotype_plate_runs`):
+- pick the runs, the assay ("plate vote" or a template such as REV3L_668)
+  and the channels, with an optional dye-overlap matrix;
+- the rows replace that run's rows in the table and the library; the raw
+  engine rows are kept in `_snp_rows[run]` for the overlay;
+- `_keep_edits` keeps the operator's corrections over a new run, with the
+  new engine answer beside them (`engine_call`, `engine_genotype`).
 
-Still to do for step 2:
-1. **Table:**
-   - add a "genotype" column after "call" (update
-     `tests/test_auto_genotype_ui.py::test_the_table_addresses_its_columns_by_name`:
-     ispeaks becomes `#13`);
-   - tint edited rows.
-2. **Editor** (`_auto_edit_call_at` / `_auto_edit_apply`):
-   - make the combobox editable, offering `GENOTYPE_CHOICES` plus the calls,
-     and set `genotype` and `call` together;
-   - keep a `history` list (time, from, to) and `engine_call` /
-     `engine_genotype` on the first edit;
-   - add a "Revert to engine" button;
-   - the IS editor (around `_auto_edit_is_at`) logs to the history too.
-3. **Plate map** (`_plate_map_refresh`):
-   - class each well from its row (`genotype_of`): 1, 2, 1/2, or a new allele
-     in purple with the text "2/4";
-   - add a corner mark for edited wells and a red dot for flagged ones;
-   - update the legend.
-4. **Dock the plate map in the left sidebar**, between Data folders and
-   Samples:
-   - Ctrl+P toggles it, remembered in the preferences;
-   - the run combobox follows the listed runs;
-   - `_plate_map_refresh` and `_plate_click` guard on the canvas, not on
-     `_plate_win`.
-5. **Overlay** (`plate_overlay.PlateOverlay`): add a `rows_for(run)` callback
-   that returns `self._snp_rows.get(run)`, so the overlay shows the same calls
-   as the table and does not run the engine again with other settings.
-6. **Tests:**
-   - Genotype plate on a synthetic REV3L plate (see `_rev3l_plate` in
-     `tests/test_snp_genotyping.py`) fills the table and the plate map;
-   - an edit survives a new Genotype plate;
-   - Revert works;
-   - the docked map shows "2/4".
-7. **Check:**
-   - run the GUI tests headless:
-     `xvfb-run -a -s "-screen 0 1920x1080x24" .venv/bin/python -m pytest -q`,
-     leaving out `test_shift_drag_slides_one_graph` and
-     `test_drag_zooms_to_the_dragged_scans` (flaky);
-   - take screenshots of a REV3L #668 run (090309Run01, template REV3L_668).
+**Shared helpers** (module level in `sequence_analyzer.py`):
+`genotype_of`, `call_for_genotype`, `snp_table_row`, `plate_class`
+(hom1 / hom2 / het / new allele / no-call), `is_edited`, `record_edit`,
+`history_text`, `export_rows`.
+
+**Table:** a "genotype" column after "call" (ispeaks is now `#13`); rows
+you corrected are pale yellow, flagged rows red text.
+
+**Editor** (double-click the call or the genotype):
+- the box is editable: type `2/4`, `4`, `1/2`… or pick a call; `4/2` is
+  stored as `2/4`, `2/2` as `2`;
+- an optional note;
+- the first change keeps the engine's answer (`engine_call`,
+  `engine_genotype`); every change goes into `history` (time, what, from,
+  to, note);
+- **Revert to engine** puts the engine's answer back; the history keeps both
+  steps;
+- the IS editor logs a "standard" entry in the same history;
+- Save writes `genotype`, `engine_call`, `engine_genotype` and the history
+  as one readable cell (`export_rows`).
+
+**Plate map, docked in the sidebar** between Data folders and Samples:
+- Ctrl+P, View ▸ Plate map (a tick box) and the ▦ button open and close it;
+  open or closed is remembered (`plate_map_docked` in prefs);
+- the run box lists the runs in play and follows the wells on screen;
+- wells: 1 blue, 2 orange, 1/2 green, a new allele purple with its genotype
+  ("2/4"), no-call grey;
+- marks: a black corner = your correction, a red dot = flagged, a red
+  outline = on screen;
+- the old floating window is gone; `show_plate_map()` opens the dock.
+
+**Overlay:** `PlateOverlay(rows_for=, calls_for=)`. It draws the engine rows
+the table already has (no second engine run with other settings), coloured
+by the table's answer, corrections and "2/4" included. An open overlay
+recolours after an edit and redraws after a new Genotype plate.
+
+**Tests:** `tests/test_one_result_set.py` (11) runs on the bundled M13
+traces with a stand-in engine, so it needs no data disk. It covers the
+genotype column, edit + history + library, revert, an edit surviving a re-run,
+the docked map (Ctrl+P, pref, "2/4", corner and flag marks), the overlay
+sharing rows and calls, and the CSV export. Full suite on the home PC:
+everything passes except the known flaky drag tests.
+
+Still to do before merging:
+- run Genotype plate on a real REV3L #668 run (090309Run01, template
+  REV3L_668) on the work PC: check the table, map and overlay agree, and
+  take screenshots;
+- maybe a test with the real engine on a synthetic REV3L plate
+  (`_rev3l_plate` in `tests/test_snp_genotyping.py`); it needs the plate
+  written as trace files.
+
+### Second review (2026-12-11): three agents, fixes done on `gui-step2-wip`
+
+Three review agents looked at code health, menus/layout/fonts, and
+features/files/shortcuts. Done the same day (tests in
+`tests/test_one_result_set.py`, `tests/test_plate_overlay.py`,
+`tests/test_gui_fragment_sizing.py`):
+
+Bugs in step 2:
+- both engines go through one funnel, `_adopt_results`: Auto-genotype
+  sample window used to overwrite corrections on disk;
+- Save writes what the table shows (`_geno_rows`, library + session), also
+  after a restart;
+- the on-screen rows stay highlighted after an edit;
+- the overlay recolours after an edit without re-plotting, so its zoom stays.
+
+Data loss and wrong behaviour:
+- quitting with unsaved picked peaks or areas asks Yes / No / Cancel;
+- Ctrl+S vs Ctrl+Shift+S go by the Shift key, so Caps Lock no longer saves
+  the image; Ctrl+O works with Caps Lock;
+- File ▸ Export base-call peaks (CSV)… (Ctrl+E) says what it exports;
+  Exit is now Quit; Auto genotyping ▸ Save genotyping table… (Ctrl+S);
+- fragment sizing runs first and then offers to save (Cancel no longer
+  discards the run);
+- one save dialog, `_ask_save(kind, …)`, for all 11 exports: it suggests
+  `<run>_<kind>_<date>`, opens in the folder last used for that kind and
+  remembers the format (`save_dirs`, `save_ext` in prefs); write errors are
+  shown; base-call peaks CSV is utf-8-sig; trace text writes every channel;
+- the user manual describes Genotype plate, Ctrl+G, the docked map, the
+  genotype column, corrections and the new save behaviour.
+
+Scrollbars and layout:
+- the sidebar is a vertical Panedwindow (Data folders | plate map |
+  Samples) with draggable dividers; at 960×640 the Samples list keeps ~5 rows
+  with the map open;
+- Samples and Data folders lists have vertical scrollbars;
+- genotyping, pick and CTCE tables have both scrollbars (`_scrolled`) and
+  grow with the divider;
+- settings dialog: slider values shown, wheel scrolls, Apply / Close always
+  in view, Esc closes;
+- scrollbars in Genotype plate runs, Help contents, Ladder manager, Run
+  comments, Dye-overlap matrix;
+- default window fits the screen; minimum 960×640.
+
+Still open from the second review (reports kept in the session scratchpad;
+summary here):
+- **speed:** cache the figure layout (`tight_layout` is ~60 % of a 1.1–1.5 s
+  page change) and coalesce redraws while ↓ is held; blit cursors and
+  decimate traces on wheel/hover (~0.35 s per frame now);
+- **shortcuts:** Esc / Ctrl+W in every dialog, Ctrl+F find well, Ctrl+C copy
+  table rows, F2 edit a call, click-to-sort columns, Show hidden wells;
+  settle Alt+← (slides a graph) before step 3 uses it for zoom back;
+- **files:** remember Data folders between sessions, Open recent; one File
+  menu with an Export submenu; the zenity folder picker blocks the window;
+- **readability:** one type scale with a 9 pt floor (plate map and some plot
+  labels are 6–8 pt), system font instead of hard-coded DejaVu Sans,
+  View ▸ Text size (Ctrl+= / Ctrl+− / Ctrl+0), Treeview row height from the
+  font; try the `clam` theme now, `sv-ttk` later as opt-in (install it in
+  `~/.venvs/limoncello` at home);
+- **menus:** proposed tree with Edit and Run menus, View cut from 34 to ~14
+  entries; on/off modes as check items; move Export library for ML to File;
+- **tidy-up:** `_select_in_list` for 8 copies of the select-and-redraw block,
+  merge `_grab_soon` / `_grab_when_viewable`, one colour table for plate map
+  and overlay, dead code (`library_show`, `_help_parts`,
+  `_gen_std_batch_progress`, `force=` on `_plate_map_refresh`, the
+  `BASECALLER_VERSIONS` import);
+- **forgotten features:** hand-picked peaks never become a call in the GUI
+  (`scorer.score_rows` / `html_report` are CLI only); sized peaks have no
+  table view.
 
 ## Report 1: layout and visual design
 

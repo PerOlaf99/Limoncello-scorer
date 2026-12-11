@@ -94,7 +94,7 @@ def test_the_menu_actually_offers_auto_genotyping(app):
     labels = [lbl for _, lbl in _entries(auto)]
     assert "Auto-genotype sample window…" in labels, labels
     assert "Channel roles (standard / sample)…" in labels, labels
-    assert "Save auto-genotype table…" in labels, labels
+    assert "Save genotyping table…" in labels, labels
 
 
 def test_the_menu_offers_a_saved_standard(app):
@@ -610,7 +610,7 @@ def test_the_table_addresses_its_columns_by_name(app):
     wrong cell as soon as a column is added."""
     _mark_two(app)
     assert app._geno_col("call") == "#2"
-    assert app._geno_col("ispeaks") == "#12"
+    assert app._geno_col("ispeaks") == "#13"
     assert app._geno_col("reason") == f"#{len(app._auto_cols)}"
     assert app._geno_col("no-such-column") == ""
 

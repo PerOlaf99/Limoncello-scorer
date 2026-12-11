@@ -25,6 +25,8 @@ METHODS = (("piecewise", "Piecewise through the bands"),
            ("none", "Not aligned (as recorded)"))
 CALL_COLOURS = {"hom1": "#3B82C4", "hom2": "#E08A2E", "het": "#3BA55C",
                 "no-call": "#9AA0A6"}
+NEW_ALLELE_COLOUR = "#7B3FB5"   # any other label: a genotype such as "2/4"
+BASE_ORDER = ("no-call", "hom1", "hom2", "het")     # no-calls drawn underneath
 MARGIN = 150            # scans shown either side of the standard
 
 
@@ -84,10 +86,19 @@ class PlateOverlay:
 
     *runs()* -> run names; *files_for(run)* -> ``{well: path}``;
     *load(path)* -> trace document; *order_for(doc)* -> dye order;
-    *show(paths)* shows wells in the main viewer; *status(text)*."""
+    *show(paths)* shows wells in the main viewer; *status(text)*.
+
+    *rows_for(run)*, when given, returns the engine rows the main window
+    already holds for *run* (``None`` if it has none), so the overlay draws
+    the same calls as the table instead of running the engine again with
+    other settings.  *calls_for(run)* returns ``{well: label}`` that override
+    the colours: the table's final answer, the operator's corrections
+    included ("hom1", "het", "2/4" ...)."""
 
     def __init__(self, master, runs: Callable, files_for: Callable, load: Callable,
-                 order_for: Callable, show: Callable, status: Callable = print):
+                 order_for: Callable, show: Callable, status: Callable = print,
+                 rows_for: Optional[Callable] = None,
+                 calls_for: Optional[Callable] = None):
         import tkinter as tk
         from tkinter import ttk
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
@@ -95,6 +106,9 @@ class PlateOverlay:
 
         self.runs, self.files_for, self.load = runs, files_for, load
         self.order_for, self.show, self.status = order_for, show, status
+        self.rows_for, self.calls_for = rows_for, calls_for
+        self._last = None                         # (run, data) last drawn
+        self._lines: Dict[str, object] = {}       # well -> Line2D on screen
         self._rows: Dict[str, dict] = {}          # run -> engine rows (method-independent)
         self._docs: Dict[str, dict] = {}
         self._paths: Dict[str, dict] = {}
@@ -132,7 +146,8 @@ class PlateOverlay:
         self.note.pack(fill=tk.X)
         hint = ttk.Label(self.win, foreground="#555", padding=(8, 0, 8, 8), text=(
             "Every well on the plate's own time axis, aligned on its internal standard; "
-            "colour = the engine's call. Click a trace to show that well."))
+            "colour = the call in the genotyping table (your corrections included). "
+            "Click a trace to show that well."))
         hint.pack(fill=tk.X)
         for lbl in (self.note, hint):
             lbl.bind("<Configure>", lambda e, l=lbl: l.configure(wraplength=max(200, e.width - 16)))
@@ -178,16 +193,58 @@ class PlateOverlay:
                 self._draw_empty(f"No traces found for {run}.")
                 return
             order = self.order_for(next(iter(docs.values())))
-            if run not in self._rows:
+            shared = self.rows_for(run) if self.rows_for else None
+            if shared:
+                self._rows[run] = shared
+            elif run not in self._rows:
                 self.status(f"Plate overlay: finding the standard on {run}…")
                 self.win.update_idletasks()
                 self._rows[run] = sg.genotype_plate(docs, base_order=order, run_name=run)
             data = overlay_data(docs, order, self._method(), self.chan_var.get(),
                                 rows=self._rows[run])
+            self._apply_calls(run, data)
             self._draw(run, data)
         finally:
             self.win.config(cursor="")
             self.status("")
+
+    def _apply_calls(self, run, data):
+        if self.calls_for is None:
+            return
+        try:
+            calls = self.calls_for(run) or {}
+        except Exception:                                  # noqa: BLE001
+            calls = {}
+        data["calls"].update({w: c for w, c in calls.items() if c})
+
+    def recolour(self):
+        """Colour the drawn traces by the current calls (after an edit):
+        only the line colours and the legend change, so the plate is not
+        aligned or plotted again and the user's zoom stays where it is."""
+        if not self._last or not self.exists():
+            return
+        run, data = self._last
+        if run != self.run_var.get():
+            return
+        self._apply_calls(run, data)
+        counts = {}
+        for w, ln in self._lines.items():
+            c = data["calls"].get(w, "no-call")
+            counts[c] = counts.get(c, 0) + 1
+            ln.set_color(CALL_COLOURS.get(c, NEW_ALLELE_COLOUR))
+            ln.set_alpha(0.45 if c == "no-call" else 0.75)
+            ln.set_zorder(1 if c == "no-call" else 2)
+        self._legend(counts)
+        self.canvas.draw_idle()
+
+    def _legend(self, counts):
+        from matplotlib.lines import Line2D
+        extra = sorted(c for c in counts if c not in BASE_ORDER)
+        order = [c for c in BASE_ORDER + tuple(extra) if c in counts]
+        handles = [Line2D([], [], color=CALL_COLOURS.get(c, NEW_ALLELE_COLOUR), lw=2)
+                   for c in order]
+        self.ax.legend(handles, [f"{c} ({counts[c]})" for c in order],
+                       loc="upper right", fontsize=8)
 
     def _draw_empty(self, text):
         self.ax.clear()
@@ -202,28 +259,30 @@ class PlateOverlay:
                              "cannot be aligned.")
             self.note.config(text=data["note"])
             return
+        self._last = (run, data)
+        self._lines = {}
         counts = {}
-        order = ("no-call", "hom1", "hom2", "het")     # no-calls underneath
+        extra = sorted({c for w, c in data["calls"].items()
+                        if w in data["traces"] and c not in BASE_ORDER})
+        order = BASE_ORDER + tuple(extra)
         for call in order:
             for w, (x, y) in data["traces"].items():
                 c = data["calls"].get(w, "no-call")
                 if c != call:
                     continue
                 counts[c] = counts.get(c, 0) + 1
-                ln, = self.ax.plot(x, y, color=CALL_COLOURS.get(c, "#8E6CC7"), lw=0.7,
+                ln, = self.ax.plot(x, y, color=CALL_COLOURS.get(c, NEW_ALLELE_COLOUR), lw=0.7,
                                    alpha=0.45 if c == "no-call" else 0.75, picker=True,
                                    pickradius=4)
                 ln.set_gid(w)
+                self._lines[w] = ln
         if self._method() != "none":
             for r in data["ref"]:
                 self.ax.axvline(r, color="k", ls=":", lw=0.8)
         self.ax.set_xlim(*data["xlim"])
         self.ax.set_ylim(bottom=0)
         self.ax.set_xlabel("scan on the plate's axis" if self._method() != "none" else "scan")
-        from matplotlib.lines import Line2D
-        handles = [Line2D([], [], color=CALL_COLOURS[c], lw=2) for c in order if c in counts]
-        labels = [f"{c} ({counts[c]})" for c in order if c in counts]
-        self.ax.legend(handles, labels, loc="upper right", fontsize=8)
+        self._legend(counts)
         self.ax.set_title(f"{run}: {len(data['traces'])} wells, "
                           f"{self.chan_var.get()} channel", fontsize=10)
         self.fig.tight_layout()
