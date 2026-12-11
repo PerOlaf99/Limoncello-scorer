@@ -643,7 +643,6 @@ class LimoncelloAnalyzerApp(tk.Tk):
             ("shared", "each") else "shared")
         self.fit_y = tk.BooleanVar(value=bool(_vp.get("fit_y", True)))
         self.always_table = tk.BooleanVar(value=bool(_vp.get("always_table", False)))
-        # a picture behind the empty view: a choice, off unless asked for
         # the nature photos behind the empty view are on unless turned off
         self.bg_photo = tk.BooleanVar(value=bool(_vp.get("bg_photo", True)))
         self.overlay_runs = tk.BooleanVar(value=bool(_vp.get("overlay_runs", False)))
