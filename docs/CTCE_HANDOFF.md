@@ -461,3 +461,40 @@ see `docs/GUI_REVIEW.md`, "Third batch".
 
 Next, from the open list in `docs/GUI_REVIEW.md`: text size / theme, then
 Ctrl+F / Ctrl+C / F2 and Open recent, then the menu tree.
+
+## 2026-12-13: where to pick up at work (branch `gui-step2-wip`)
+
+**Start:** `git fetch && git switch gui-step2-wip && git pull`. Everything
+from home is pushed; nothing is merged to `main` yet.
+
+Done at home since 2026-12-11 (details in `docs/GUI_REVIEW.md`, "Fourth
+batch"): nature photo back on the empty view, Colors box shows whole names,
+Smooth ▾ option next to Baseline, Add data folder no longer freezes the
+window (and Quit closes it), each opened run and its files share a pale
+colour in the left lists. Full suite at home: 544 passed, 55 skipped (the
+skipped ones need the data disk).
+
+**To do at work, in this order:**
+1. `~/.venvs/limoncello/bin/python -m pytest -q` with the data disk mounted:
+   the 55 skipped tests must pass too (e.g. `tests/test_auto_genotype_ui.py`
+   expects ispeaks at column `#13`).
+2. Open 090309Run01, Genotype plate (Ctrl+G) with REV3L_668: table, docked
+   plate map (Ctrl+P) and overlay must agree; edit one call, revert it, Save
+   genotyping table (Ctrl+S) and check the CSV.
+3. Look at the window once on the work screen: sidebar panes, run colours
+   with several runs open, Colors box, Smooth ▾ on a noisy trace, Add data
+   folder (zenity) then Quit while it is open.
+4. If all is well, merge: `git switch main && git merge --no-ff gui-step2-wip
+   && git push`.
+
+**Questions still open from home:**
+- MB4000 "only 9,500 scans": every demo .rsd has 9,965 scans and all are
+  drawn (checked A01 in raw, processed and esd views). If it still looks
+  cut on a real well, note the well, the view and the scan boxes; Home resets
+  a kept zoom.
+- Is the window still too white? Offered: a soft grey or pale lemon
+  background instead of pure white.
+
+**Next work after the merge** (open list in `docs/GUI_REVIEW.md`): text
+size / theme (View ▸ Text size, 9 pt floor), then Ctrl+F / Ctrl+C / F2 and
+Open recent with remembered Data folders, then the menu tree.

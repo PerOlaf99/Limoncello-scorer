@@ -348,3 +348,28 @@ def test_cancelled_add_folder_says_so(app, tmp_path, monkeypatch):
     _pump(app, lambda: app._folder_picker is None)
     assert app._folder_paths == before
     assert "cancelled" in app.status_var.get()
+
+
+def test_each_listed_run_and_its_files_share_a_colour(app, tmp_path):
+    second = tmp_path / "data" / "PLATE_Y_Run02"
+    second.mkdir()
+    shutil.copy(M13 / "A01.rsd", second / "A01.rsd")
+    app._absorb_runs(tmp_path / "data")
+    app.folder_list.selection_clear(0, tk.END)
+    app.folder_list.selection_set(0, tk.END)
+    app.open_selected_runs()
+    app.update()
+    tints = [app.folder_list.itemcget(i, "bg") for i in range(len(app._folder_paths))]
+    assert len(set(tints)) == len(tints) == 2 and "#FFFFFF" not in tints
+    by_run = {p.name: t for p, t in zip(app._folder_paths, tints)}
+    for i, f in enumerate(app.files):
+        assert app.file_list.itemcget(i, "bg") == by_run[f.parent.name], f
+        assert app.file_list.itemcget(i, "fg") == sa.SRC_FG["rsd"]   # type colour kept
+    # a run not listed any more goes white; its colour comes back with it
+    first = app._folder_paths[0]
+    app.active_runs.discard(str(first.resolve()))
+    app._after_runs_changed()
+    assert app.folder_list.itemcget(0, "bg") == "#FFFFFF"
+    app.active_runs.add(str(first.resolve()))
+    app._after_runs_changed()
+    assert app.folder_list.itemcget(0, "bg") == tints[0]

@@ -84,7 +84,7 @@ Do NOT size CTC-CE runs this way: their internal standard is four conformers of 
 
     ("Data folders and the samples list", """\
 Data folders (top left)
-• Every run found under an added folder is listed here, but its files are not in the Samples list until you open the run: double-click it, or Ctrl/Shift-click several and press Enter or ▼ List files. Opened runs are ticked (✓) and shaded; double-click one again to take its files out.
+• Every run found under an added folder is listed here, but its files are not in the Samples list until you open the run: double-click it, or Ctrl/Shift-click several and press Enter or ▼ List files. Opened runs are ticked (✓) and each gets its own pale colour, and its files in the Samples list get the same colour, so you can see which run a file is from (the text colour still shows the file type). Double-click a run again to take its files out.
 • Work on a large project a few runs at a time: open Run01 and Run02, do the work, then the broom (Clear list) and open the next pair.
 • – Remove run takes the selected runs out of Data folders; File ▸ Clear folders… empties both lists (it asks first).
 

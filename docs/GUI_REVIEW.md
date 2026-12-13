@@ -211,7 +211,8 @@ summary here):
   click-to-sort in the genotyping table; settle Alt+← (slides a graph)
   before step 3 uses it for zoom back;
 - **files:** remember Data folders between sessions, Open recent; one File
-  menu with an Export submenu; the zenity folder picker blocks the window;
+  menu with an Export submenu (the zenity folder picker no longer blocks
+  the window: done 2026-12-13);
 - **readability:** one type scale with a 9 pt floor (plate map and some plot
   labels are 6–8 pt), system font instead of hard-coded DejaVu Sans,
   View ▸ Text size (Ctrl+= / Ctrl+− / Ctrl+0), Treeview row height from the
@@ -225,6 +226,29 @@ summary here):
   `_gen_std_batch_progress`, `force=` on `_plate_map_refresh`, the
   `BASECALLER_VERSIONS` import);
 - **tidy-up (dead code):** `library_show` is now used; the rest above stays.
+
+### Fourth batch (2026-12-13), from Per testing the window
+
+- **Colors box** was too narrow: "Seq ET primer (A·C·T·G)" was cut off on the
+  right. It is now as wide as the longest scheme name. Ch5+ switches (files
+  with more than 4 channels) used to be packed in front of "Channels:"; they
+  now sit after Ch4 and wrap with the bar (`_wrap_hidden` in `_wrap_toolbar`).
+- **Smooth ▾** next to Baseline (also View ▸ Smoothing / Smoothing method):
+  Savitzky-Golay (default), Moving average, Gaussian, Median; window 3–31
+  scans (7). `analyzer_core.smooth_display`, applied before the baseline in
+  `_with_baseline`, so it is display and drag areas only; base calling and
+  genotyping read the unsmoothed trace. Saved in prefs `view.smooth*`.
+- **Add data folder** (zenity) used to block the main loop for up to 30 min:
+  the window froze, and a Quit clicked meanwhile fired right after a folder
+  was picked. Now `Popen` + `after` polling (`_pick_folders(done)`); a second
+  Ctrl+O only beeps; Quit closes the picker (`_close_folder_picker`).
+- **Run colours** in the left lists: each opened run gets its own pale tint
+  (`RUN_TINTS`, 8, round again), its files in Samples share it; text colour
+  still shows the file type. Unopened runs stay white. Remove all restarts
+  the colours.
+- Empty view: the nature photo is on by default again (Per liked it).
+- Tests: `tests/test_gui_coherence.py` (smoothing, Colors box / Ch5, folder
+  picker pick / quit / cancel with a fake zenity, run colours).
 
 ## Report 1: layout and visual design
 

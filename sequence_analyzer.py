@@ -96,7 +96,13 @@ CURRENT_COLOR = "#8C8C9E"
 LIMON_BAR = "#D9F24A"       # fluorescent lime-yellow top strip
 LIMON_DRK = "#22350E"       # dark green-lemon for text on the bar
 LIMON_ACCENT = "#BEE027"    # accent green-yellow
-LIMON_PALE = "#F1F9CF"      # pale lime: runs that are listed
+LIMON_PALE = "#F1F9CF"      # pale lime
+# Each run folder gets one of these pale tints when it is added (in turn,
+# then round again); its row in Data folders and its files' rows in Samples
+# share it while the run is listed, so you see which run a file is from.
+# Pale enough that black and the file-type colours stay easy to read.
+RUN_TINTS = ("#FFF3B8", "#D9ECFF", "#DDF3D2", "#FFDDE2",
+             "#E9DFFA", "#FFE3C7", "#D2F1EC", "#ECECDD")
 # plot text: big enough to read beside 12 stacked graphs (was 6-7 pt)
 TICK_PT = 8
 SMALL_PT = 7
@@ -2450,9 +2456,28 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._mark_folders()
         return len(runs), added
 
+    def _run_tint(self, run: Path) -> str:
+        """The run's own pale colour (see RUN_TINTS), given in the order the
+        runs were added and kept while the run stays in the list."""
+        tints = self.__dict__.setdefault("_run_tints", {})
+        key = str(Path(run).resolve())
+        if key not in tints:
+            tints[key] = RUN_TINTS[len(tints) % len(RUN_TINTS)]
+        return tints[key]
+
+    def _file_tint(self, f: Path, runs: dict) -> str:
+        """The tint of the listed run *f* lies in (``runs``: resolved run
+        path -> tint), white when none."""
+        for parent in Path(f).resolve().parents:
+            t = runs.get(str(parent))
+            if t:
+                return t
+        return "#FFFFFF"
+
     def _mark_folders(self):
         """Data folders: runs whose files are in the Samples list are ticked
-        and shaded, the rest are only available."""
+        and shown in their own colour (their files in Samples share it), the
+        rest are only available."""
         fl = getattr(self, "folder_list", None)
         if fl is None:
             return
@@ -2465,7 +2490,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 fl.insert(i, text)
                 if sel:
                     fl.selection_set(i)
-            fl.itemconfig(i, bg=LIMON_PALE if on else "#FFFFFF",
+            fl.itemconfig(i, bg=self._run_tint(p) if on else "#FFFFFF",
                           fg="#1A1C22" if on else "#555B66")
 
     def open_selected_runs(self, _evt=None):
@@ -2717,6 +2742,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         self.folders.clear()
         self._folder_paths.clear()
+        self._run_tints = {}                # colours start again from the first
         self.active_runs.clear()
         self.excluded.clear()
         self.selected = []
@@ -2763,11 +2789,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self.file_list.insert(tk.END, *(f"{f.parent.name}/{f.name}"
                                             for f in self.files))
         colorize = len(self.files) <= 5000  # keep huge runs fast
+        tints = {str(p.resolve()): self._run_tint(p) for p in folders}
         vis: dict = {}
         for i, f in enumerate(self.files):
             if colorize:
                 ext = f.suffix.lower().lstrip(".")
-                self.file_list.itemconfig(i, fg=SRC_FG.get(ext, "#000"))
+                # the text says the file type, the row the run it is from
+                self.file_list.itemconfig(i, fg=SRC_FG.get(ext, "#000"),
+                                          bg=self._file_tint(f, tints))
             vis[str(f.resolve())] = i
         # keep a selection if possible
         sel_idxs = []
