@@ -1,0 +1,4 @@
+SNR bin | n | true area inside d2 bounds % | inside valley bounds % | d2 area err med (p10,p90) % | valley area err med % | bounds fell back to valley (of 2) | onset-foot, end-foot (scans, med) | valley left-foot,right-foot
+3-30 | 65 | 99.2 | 99.6 | 3.6 (-21.6,32.4) | 10.8 | 1.63 | 0, -1 | -2, -1
+30-300 | 143 | 98.6 | 99.9 | -10.9 (-30.8,-1.0) | 2.3 | 0.18 | 0, -3 | -4, 3
+300-100000 | 192 | 100.0 | 100.0 | -0.7 (-7.2,-0.0) | -0.0 | 0.44 | -3, 2 | -5, 4
