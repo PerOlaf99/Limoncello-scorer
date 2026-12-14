@@ -8,6 +8,10 @@ matplotlib>=3.5
 # Empty-view background pictures.
 pillow>=9
 
+# Drag run folders from the file manager onto the window (optional: the
+# GUI works without it, just with no drag and drop).
+tkinterdnd2>=0.4
+
 # Optional file formats.
 # openpyxl>=3.0   # Excel .xlsx peak export
 # biopython>=1.79 # .scf reading

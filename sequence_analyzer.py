@@ -623,6 +623,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # at the window level and checked in the plot click, because matplotlib
         # does not carry a plain letter through a mouse event the way it does
         # Shift/Ctrl/Alt.
+        # drop run folders from the file manager onto the window
+        self.drop_enabled = self._setup_drop()
         self._remove_mod = False
         self.bind("<KeyPress-r>", self._on_remove_key)
         self.bind("<KeyPress-R>", self._on_remove_key)
@@ -1063,7 +1065,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
 
     # (label, key) for Help > Keyboard shortcuts; kept beside the bindings
     SHORTCUTS = (
-        ("Add data folder", "Ctrl+O"), ("Save the table in use", "Ctrl+S"),
+        ("Add data folder", "Ctrl+O"),
+        ("Add run folders by dragging", "drop them from the file manager on the window"),
+        ("Save the table in use", "Ctrl+S"),
         ("Save graph image", "Ctrl+Shift+S"), ("Export base-call peaks", "Ctrl+E"),
         ("Plate map on / off", "Ctrl+P"), ("Genotype plate", "Ctrl+G"),
         ("Quit", "Ctrl+Q"), ("Open the menus", "F10 or Alt+letter"),
@@ -2621,6 +2625,70 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self.bell()
             return
         self._pick_folders(self._add_picked_folders)
+
+    def _setup_drop(self) -> bool:
+        """Accept folders dropped from the file manager anywhere on the main
+        window: they are added as with Add data folder.  Needs the optional
+        tkinterdnd2 package (it carries the tkdnd extension for Linux,
+        Windows and macOS); without it the window works as before, with no
+        drag and drop.  LIMONCELLO_NO_DND=1 turns it off."""
+        if os.environ.get("LIMONCELLO_NO_DND", "") == "1":
+            return False
+        try:
+            from tkinterdnd2 import TkinterDnD
+            TkinterDnD.require(self)          # loads tkdnd into this Tk
+            self.tk.call("tkdnd::drop_target", "register", self._w,
+                         ("DND_Files",))
+        except Exception:                                  # noqa: BLE001
+            return False
+        # tkdnd fills in %D (the dropped paths, a Tcl list) itself
+        self.tk.call("bind", self._w, "<<DropEnter>>",
+                     self.register(self._on_drop_enter))
+        self.tk.call("bind", self._w, "<<DropLeave>>",
+                     self.register(self._on_drop_leave))
+        self.tk.call("bind", self._w, "<<Drop>>",
+                     self.register(self._on_drop) + " %D")
+        return True
+
+    def _on_drop_enter(self, *_):
+        fl = getattr(self, "folder_list", None)
+        if fl is not None and not hasattr(self, "_drop_old_bg"):
+            self._drop_old_bg = fl.cget("bg")
+            fl.configure(bg="#E3F0FF")
+        self._drop_old_status = self.status_var.get()
+        self.status_var.set("Drop run folders (or a folder of runs) to add them "
+                            "to Data folders")
+        return "copy"
+
+    def _on_drop_leave(self, *_):
+        fl = getattr(self, "folder_list", None)
+        old = self.__dict__.pop("_drop_old_bg", None)
+        if fl is not None and old is not None:
+            fl.configure(bg=old)
+        old_status = self.__dict__.pop("_drop_old_status", None)
+        if old_status is not None:
+            self.status_var.set(old_status)
+
+    def _on_drop(self, data=""):
+        """Folders dropped on the window: a run folder adds that run, a
+        folder of runs adds every run in it (as Add data folder).  A dropped
+        trace file adds the run folder it sits in."""
+        self._on_drop_leave()
+        roots: List[Path] = []
+        for item in self.tk.splitlist(data):
+            if item.startswith("file://"):              # some file managers
+                from urllib.parse import unquote, urlparse
+                item = unquote(urlparse(item).path)
+            p = Path(item)
+            if p.is_file():
+                p = p.parent
+            if p.is_dir() and p not in roots:
+                roots.append(p)
+        if roots:
+            self._add_picked_folders(roots)
+        else:
+            self.status_var.set("Drop: nothing to add (drop run folders)")
+        return "copy"
 
     def _add_picked_folders(self, roots):
         if not roots:
@@ -7303,6 +7371,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         """What to do next, for the empty view."""
         if not self._folder_paths:
             first = "Add a run folder:  File ▸ Add data folder…  (Ctrl+O)"
+            if getattr(self, "drop_enabled", False):
+                first += "\nor drag run folders from the file manager and drop them here"
         elif not self.files:
             first = "Double-click a run in Data folders to list its wells"
         else:

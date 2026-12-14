@@ -129,3 +129,60 @@ def test_graphs_beyond_the_selection_show_the_next_files_in_line():
     assert shown(app, 2) == files[:2]
     app.selected = [files[4]]                               # end of the list: no wrap
     assert shown(app, 3) == [files[4]]
+
+
+# --- drag and drop of run folders from the file manager ----------------------
+
+def _drop(app, *paths):
+    """Run the window's <<Drop>> binding the way tkdnd does: %D is a Tcl
+    list of the dropped paths."""
+    script = app.tk.call("bind", app._w, "<<Drop>>")
+    data = app.tk.eval("list " + " ".join("{%s}" % p for p in paths))
+    return app.tk.eval(str(script).replace("%D", "{" + data + "}"))
+
+
+def test_drop_a_folder_of_runs_adds_every_run(app, project):
+    pytest.importorskip("tkinterdnd2")
+    assert app.drop_enabled
+    assert _drop(app, project) == "copy"
+    assert [p.name for p in app._folder_paths] == list(RUNS)
+    assert app.files == []                       # listed, not opened, as Add…
+
+
+def test_drop_run_folders_and_a_file_with_spaces(app, project, tmp_path):
+    pytest.importorskip("tkinterdnd2")
+    spaced = tmp_path / "my runs" / "Plate Run09"
+    spaced.mkdir(parents=True)
+    shutil.copy(M13 / "A01.rsd", spaced / "A01.rsd")
+    _drop(app, project / RUNS[0], spaced / "A01.rsd")   # a file adds its run
+    assert sorted(p.name for p in app._folder_paths) == sorted([RUNS[0], "Plate Run09"])
+
+
+def test_drag_over_highlights_and_leaving_restores(app):
+    pytest.importorskip("tkinterdnd2")
+    bg = app.folder_list.cget("bg")
+    app.status_var.set("before")
+    assert app._on_drop_enter() == "copy"
+    assert app.folder_list.cget("bg") != bg and "Drop" in app.status_var.get()
+    app._on_drop_leave()
+    assert app.folder_list.cget("bg") == bg and app.status_var.get() == "before"
+
+
+def test_drop_with_nothing_usable_only_says_so(app, tmp_path):
+    pytest.importorskip("tkinterdnd2")
+    app._on_drop(str(tmp_path / "does-not-exist"))
+    assert app._folder_paths == [] and "nothing to add" in app.status_var.get()
+
+
+def test_drop_can_be_turned_off(tmp_path, monkeypatch):
+    import mark_library
+    monkeypatch.setattr(mark_library, "LIBRARY_DIR", tmp_path / "library")
+    monkeypatch.setenv("LIMONCELLO_NO_DND", "1")
+    try:
+        a = sa.LimoncelloAnalyzerApp(initial_folders=[])
+    except tk.TclError as e:
+        pytest.skip(f"cannot open a window: {e}")
+    try:
+        assert a.drop_enabled is False
+    finally:
+        a.destroy()

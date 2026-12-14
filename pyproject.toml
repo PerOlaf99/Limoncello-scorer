@@ -23,11 +23,11 @@ dependencies = ["numpy>=1.20", "scipy>=1.7"]
 
 [project.optional-dependencies]
 # Desktop viewer (the GUI needs tkinter from the system Python + matplotlib).
-gui = ["matplotlib>=3.5", "pillow>=9"]
+gui = ["matplotlib>=3.5", "pillow>=9", "tkinterdnd2>=0.4"]
 # Optional file formats.
 xlsx = ["openpyxl>=3.0"]
 scf = ["biopython>=1.79"]
-all = ["matplotlib>=3.5", "pillow>=9", "openpyxl>=3.0", "biopython>=1.79"]
+all = ["matplotlib>=3.5", "pillow>=9", "tkinterdnd2>=0.4", "openpyxl>=3.0", "biopython>=1.79"]
 
 [project.urls]
 Homepage = "https://github.com/PerOlaf99/Limoncello-scorer"
