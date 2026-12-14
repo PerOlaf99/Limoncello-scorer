@@ -13,7 +13,9 @@ pytest.importorskip("matplotlib")
 
 import genotyping as g  # noqa: E402
 
-A01 = Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01/A01.rsd")
+A01 = next((p for p in (Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01/A01.rsd"),
+                       Path("/run/media/per/NVMe Disk/CTCE data/OY_rs1695_T9_270910Run01/A01.rsd"))  # work PC
+           if p.is_file()), Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01/A01.rsd"))
 
 
 def mkrec(scan, col, kind, area, base="A", gid=None):

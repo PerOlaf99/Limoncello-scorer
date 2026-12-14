@@ -41,6 +41,7 @@ from types import SimpleNamespace
 import json
 import random
 import re
+from datetime import datetime
 import shutil
 import subprocess
 import tkinter as tk
@@ -95,7 +96,13 @@ CURRENT_COLOR = "#8C8C9E"
 LIMON_BAR = "#D9F24A"       # fluorescent lime-yellow top strip
 LIMON_DRK = "#22350E"       # dark green-lemon for text on the bar
 LIMON_ACCENT = "#BEE027"    # accent green-yellow
-LIMON_PALE = "#F1F9CF"      # pale lime: runs that are listed
+LIMON_PALE = "#F1F9CF"      # pale lime
+# Each run folder gets one of these pale tints when it is added (in turn,
+# then round again); its row in Data folders and its files' rows in Samples
+# share it while the run is listed, so you see which run a file is from.
+# Pale enough that black and the file-type colours stay easy to read.
+RUN_TINTS = ("#FFF3B8", "#D9ECFF", "#DDF3D2", "#FFDDE2",
+             "#E9DFFA", "#FFE3C7", "#D2F1EC", "#ECECDD")
 # plot text: big enough to read beside 12 stacked graphs (was 6-7 pt)
 TICK_PT = 8
 SMALL_PT = 7
@@ -188,6 +195,8 @@ BUTTON_HELP = {
             "Data folders. Double-click a run to list its files.",
     "remove run": "Remove the run folder selected above from the list "
                   "(nothing is deleted on disk).",
+    "show hidden": "Show the wells hidden with Hide selected / Delete again "
+                   "(the count is beside Samples / files).",
     "hide selected": "Hide the selected wells from the Samples list (Delete "
                      "key); nothing is deleted on disk.",
     "clear list": "Empty the Samples list (the broom). The runs stay in Data "
@@ -197,7 +206,7 @@ BUTTON_HELP = {
     "tour": "Auto-tour: step through the wells by themselves, a page of graphs "
             "at a time, at the interval set beside it (Space starts/stops it "
             "in the samples list).",
-    "stop": "Stop the auto-tour (Space in the samples list).",
+    "stop": "Stop the auto-tour (Space).",
     # channel bar
     "µa": "Show the instrument current (µA) as a dotted line on its own axis.",
     "time (min)": "Show minutes instead of scan numbers along the x axis.",
@@ -221,12 +230,12 @@ BUTTON_HELP = {
     # picking banner
     "exit (esc)": "Leave peak picking / area measuring and go back to viewing.",
     "clear shown wells": "Remove the picks or measurements of the wells shown now.",
-    "mark is in shown wells": "Mark the internal standard peaks in every well "
+    "mark standard in shown wells": "Mark the internal standard peaks in every well "
                               "shown, from the marked pattern.",
     # dialogs and tool windows
     "apply": "Apply these settings.",
     "apply + redraw": "Apply these settings and redraw the graphs.",
-    "base-call selected wells with these": "Base-call the selected wells with these settings.",
+    "base-call selected": "Base-call the selected wells with these settings.",
     "analyse": "Run the analysis on the selected wells.",
     "show well": "Show this well in the main window.",
     "show sequence": "Show the called sequence of this well.",
@@ -333,6 +342,139 @@ def _pad_total(v) -> int:
     return int(sum(parts)) if len(parts) > 1 else int(2 * parts[0])
 
 
+# ------------------------------------------------------------ genotypes
+# One vocabulary for every view: the call (hom-1 / hom-2 / het / no-call, the
+# scorer's) and the genotype in allele numbers ("1", "2", "1/2", "2/4"), which
+# the template engine gives when an assay has alleles past Homo2 (REV3L #668).
+GENOTYPE_CHOICES = ("1", "2", "1/2", "2/4", "1/4", "4", "2/3", "3")
+_SNP_CALL = {"hom1": "hom-1", "hom2": "hom-2", "het": "het", "no-call": "no-call"}
+
+
+def genotype_of(row) -> str:
+    """A row's genotype in allele numbers, '' for no call."""
+    g = str((row or {}).get("genotype") or "").strip()
+    if g:
+        return g
+    c = str((row or {}).get("call") or "").lower().replace("_", "-")
+    return {"hom-1": "1", "hom1": "1", "hom-2": "2", "hom2": "2",
+            "het": "1/2"}.get(c, "")
+
+
+def call_for_genotype(g: str) -> str:
+    """The call that goes with genotype *g* ("2/4" -> het, "2" -> hom-2)."""
+    alleles = [a for a in str(g).replace(" ", "").split("/") if a]
+    if len(alleles) == 2 and alleles[0] != alleles[1]:
+        return "het"
+    if alleles and alleles[0] in ("1", "2"):
+        return f"hom-{alleles[0]}"
+    return "hom-major" if alleles else "no-call"
+
+
+def is_genotype(text: str) -> bool:
+    return bool(re.fullmatch(r"\d+(/\d+)?", str(text).replace(" ", "")))
+
+
+def snp_table_row(row: dict, run: str, assay: str, is_ch: int, sa_ch: int) -> dict:
+    """A :func:`snp_genotyping.genotype_plate` row in the table's shape."""
+    het = [float(h) for h in str(row.get("hetero") or "").split("/") if h.strip()]
+    out = {"run": run, "well": row.get("well", ""),
+           "call": _SNP_CALL.get(row.get("call"), row.get("call") or "no-call"),
+           "genotype": row.get("genotype") or "",
+           "frac": float(row.get("frac2") or 0.0),
+           "hom1": float(row.get("homo1") or 0.0), "hom2": float(row.get("homo2") or 0.0),
+           "het1": het[0] if het else 0.0, "het2": het[1] if len(het) > 1 else 0.0,
+           "std_scans": row.get("std_scans") or "", "flags": row.get("flags") or "",
+           "reason": row.get("reason") or "", "engine": "snp", "assay": assay,
+           "std_source": "template" if assay != "plate vote" else "plate vote",
+           "is_channel": is_ch, "sample_channel": sa_ch}
+    if not out["genotype"] and out["call"] != "no-call":
+        out["genotype"] = genotype_of(out)
+    for k in ("extra", "extra_pos", "std_rel"):
+        if row.get(k) not in (None, ""):
+            out[k] = row[k]
+    return out
+
+
+def plate_class(row) -> str:
+    """The plate-map class of a table row: hom1 / hom2 / het for the two
+    known alleles, "new" for a genotype with any other allele ("2/4"),
+    else what the call says (no-call, other, unscored)."""
+    g = genotype_of(row).replace(" ", "")
+    known = {"1": "hom1", "1/1": "hom1", "2": "hom2", "2/2": "hom2",
+             "1/2": "het", "2/1": "het"}
+    if g in known:
+        return known[g]
+    if g:
+        return "new"
+    return LimoncelloAnalyzerApp._call_class((row or {}).get("call", ""))
+
+
+def is_edited(row) -> bool:
+    """True when the operator changed the engine's answer for this well."""
+    row = row or {}
+    return bool(row.get("edited") or row.get("label_source") == "edited")
+
+
+def record_edit(row: dict, what: str, before: str, after: str, note: str = "") -> None:
+    """Log one operator change on *row*: the engine's answer is kept the
+    first time (``engine_call`` / ``engine_genotype``) so Revert can go back
+    to it, and every change lands in ``history`` with its time."""
+    if "engine_call" not in row:
+        row["engine_call"] = row.get("call", "")
+        row["engine_genotype"] = genotype_of(row)
+    hist = list(row.get("history") or [])
+    hist.append({"time": datetime.now().isoformat(timespec="seconds"),
+                 "what": what, "from": before, "to": after, "note": note})
+    row["history"] = hist
+    row["edited"] = True
+    row["label_source"] = "edited"
+
+
+def history_text(row) -> str:
+    """``history`` as one cell: "2026-12-11T10:02 genotype 2→2/4; …"."""
+    parts = []
+    for h in (row or {}).get("history") or []:
+        if not isinstance(h, dict):
+            continue
+        t = str(h.get("time", ""))[:16]
+        s = f"{t} {h.get('what', '')} {h.get('from', '') or '–'}→{h.get('to', '') or '–'}"
+        if h.get("note"):
+            s += f" ({h['note']})"
+        parts.append(s.strip())
+    return "; ".join(parts)
+
+
+def export_rows(rows) -> list:
+    """The table rows as Save writes them: the edit history flattened to
+    text, so CSV and XLSX cells hold something readable, not a Python list."""
+    out = []
+    for r in rows:
+        r = dict(r)
+        if "history" in r:
+            r["history"] = history_text(r)
+        out.append(r)
+    return out
+
+
+def _scrolled(parent, widget, x=True, y=True):
+    """Put *widget* (a Treeview, Listbox, Text or Canvas) in *parent* with a
+    vertical and a horizontal scrollbar, so a wide table can be scrolled to
+    its last columns instead of being cut off.  *parent* should hold nothing
+    else; the widget takes all the room it is given."""
+    parent.grid_rowconfigure(0, weight=1)
+    parent.grid_columnconfigure(0, weight=1)
+    widget.grid(row=0, column=0, sticky="nsew", in_=parent)
+    if y:
+        vs = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=widget.yview)
+        vs.grid(row=0, column=1, sticky="ns")
+        widget.configure(yscrollcommand=vs.set)
+    if x:
+        hs = ttk.Scrollbar(parent, orient=tk.HORIZONTAL, command=widget.xview)
+        hs.grid(row=1, column=0, sticky="ew")
+        widget.configure(xscrollcommand=hs.set)
+    return widget
+
+
 WRAP_MARGIN = 40      # px kept free at a toolbar's end (widths are estimates)
 
 
@@ -350,6 +492,8 @@ def _wrap_toolbar(bar):
     state = {"over": None}
 
     def need(w, info):
+        if getattr(w, "_wrap_hidden", False):
+            return 0
         return (w.winfo_reqwidth() + _pad_total(info.get("padx", 0))
                 + 2 * int(float(info.get("ipadx", 0) or 0)))
 
@@ -378,9 +522,10 @@ def _wrap_toolbar(bar):
                 over.update(str(w) for w, _ in g)
             else:
                 used += n
-        if over == state["over"]:
+        hidden = frozenset(str(w) for w, _ in items if getattr(w, "_wrap_hidden", False))
+        if (over, hidden) == state["over"]:
             return
-        state["over"] = over
+        state["over"] = (over, hidden)
         for w, _ in items:
             w.pack_forget()
         if over:
@@ -389,7 +534,8 @@ def _wrap_toolbar(bar):
         else:
             ovf.pack_forget()
         for w, info in items:
-            w.pack(in_=ovf if str(w) in over else bar, **info)
+            if str(w) not in hidden:
+                w.pack(in_=ovf if str(w) in over else bar, **info)
 
     pending = {"job": None}
 
@@ -424,13 +570,16 @@ class LimoncelloAnalyzerApp(tk.Tk):
             except tk.TclError:
                 pass
         self.title("Limoncello CE Analyzer")
-        self.minsize(1040, 720)
+        # small enough for a 1366x768 laptop with a taskbar
+        self.minsize(960, 640)
         self.configure(bg="#F2F4F7")
         # The system title bar stays: minimise, maximise, edge-resize and window
         # snapping come from the window manager on every platform.  (A
         # 'splash' window with a drawn title bar lost them on Linux and was
         # ignored on Windows/macOS, which then showed two title bars.)
-        self.geometry("1440x920")
+        # 1440x920, or the screen less a margin for the panel and title bar
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry(f"{max(960, min(1440, sw - 40))}x{max(640, min(920, sh - 90))}")
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._zoomed = False
         self._pre_zoom = ""
@@ -439,7 +588,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.bind("<Escape>", self._on_escape)
         self.bind("<F11>", lambda e: self._toggle_zoom())
         self.bind("<F1>", lambda e: self.show_help())
-        self.bind("<Home>", lambda e: self._reset_zoom())
+        # Home and Space belong to a text field while one is typed in
+        self.bind("<Home>", lambda e: None if self._typing() else (self._reset_zoom(), "break")[1])
+        self.bind("<space>", self._space_key)
+        for k in ("<Control-slash>", "<Control-question>"):
+            self.bind(k, lambda e: (self.show_shortcuts(), "break")[1])
+        # every dialog: Esc / Ctrl+W close it, F1 opens the manual
+        for seq in ("<Escape>", "<Control-w>", "<Control-W>"):
+            self.bind_all(seq, self._dialog_close_key, add="+")
+        self.bind_all("<F1>", self._dialog_help_key, add="+")
         # align the graph under the mouse: Alt+←/→ one scan, Alt+Shift ten
         self.bind("<Alt-Left>", lambda e: self._nudge(-1))
         self.bind("<Alt-Right>", lambda e: self._nudge(1))
@@ -449,11 +606,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.bind("<Control-z>", self._undo_key)
         self.bind("<Control-Z>", self._undo_key)
         # the shortcuts every desktop program has (shown beside the menu items)
-        for keys, cmd in ((("<Control-o>",), self.add_folder),
-                          (("<Control-s>",), self._save_key),
-                          (("<Control-S>",), self.save_figure),
+        # Ctrl+S / Ctrl+Shift+S are told apart by the Shift key, not by the
+        # letter's case: with Caps Lock on, Ctrl+S sends "S" too.
+        for k in ("<Control-s>", "<Control-S>"):
+            self.bind(k, lambda e: (self.save_figure() if int(e.state) & 0x1
+                                    else self._save_key(), "break")[1])
+        for keys, cmd in ((("<Control-o>", "<Control-O>"), self.add_folder),
                           (("<Control-e>", "<Control-E>"), self.export_peaks),
-                          (("<Control-p>", "<Control-P>"), self.show_plate_map),
+                          (("<Control-p>", "<Control-P>"), lambda: self.toggle_plate_map()),
+                          (("<Control-g>", "<Control-G>"), self.genotype_plate_dialog),
                           (("<Control-q>", "<Control-Q>"), self._on_close),
                           (("<F5>",), self.redraw)):
             for k in keys:
@@ -492,11 +653,20 @@ class LimoncelloAnalyzerApp(tk.Tk):
             ("shared", "each") else "shared")
         self.fit_y = tk.BooleanVar(value=bool(_vp.get("fit_y", True)))
         self.always_table = tk.BooleanVar(value=bool(_vp.get("always_table", False)))
-        # a picture behind the empty view: a choice, off unless asked for
-        self.bg_photo = tk.BooleanVar(value=bool(_vp.get("bg_photo", False)))
+        # the nature photos behind the empty view are on unless turned off
+        self.bg_photo = tk.BooleanVar(value=bool(_vp.get("bg_photo", True)))
         self.overlay_runs = tk.BooleanVar(value=bool(_vp.get("overlay_runs", False)))
         # baseline correction of every trace shown -- and of what a drag measures
         self.baseline_corr = tk.BooleanVar(value=bool(_vp.get("baseline_correct", False)))
+        # smoothing of what is shown (and measured by a drag): off unless ticked
+        from analyzer_core import SMOOTH_METHODS, SMOOTH_WINDOWS
+        self.smooth_on = tk.BooleanVar(value=bool(_vp.get("smooth", False)))
+        _sm = _vp.get("smooth_method", "Savitzky-Golay")
+        self.smooth_method = tk.StringVar(
+            value=_sm if _sm in SMOOTH_METHODS else "Savitzky-Golay")
+        _sw = _vp.get("smooth_window", 7)
+        self.smooth_window = tk.IntVar(
+            value=_sw if _sw in SMOOTH_WINDOWS else 7)
         try:
             _bw = int(_vp.get("baseline_window", 101))
         except (TypeError, ValueError):
@@ -675,8 +845,62 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self.geometry(f"{self.winfo_screenwidth()}x{self.winfo_screenheight()}+0+0")
             self._zoomed = True
 
-    def _on_close(self):
-        """Write anything still waiting (batched alignment saves) and quit."""
+    def _picks_signature(self, area=False):
+        """A fingerprint of the picked peaks (or measured areas), to tell
+        whether they changed since they were last saved."""
+        import hashlib
+        pickers = self._area_pickers if area else self._gen_pickers
+        h = hashlib.sha1()
+        n = 0
+        for key in sorted(pickers, key=str):
+            recs = getattr(pickers[key], "records", None) or []
+            if recs:
+                n += len(recs)
+                h.update(str(key).encode())
+                h.update(json.dumps(recs, default=str, sort_keys=True).encode())
+        return (n, h.hexdigest()) if n else (0, "")
+
+    def _unsaved_picks(self):
+        """[(kind, count)] of picks / areas not saved since they last changed."""
+        out = []
+        saved = getattr(self, "_saved_picks", {})
+        for area, kind in ((False, "picked peak"), (True, "measured area")):
+            try:
+                sig = self._picks_signature(area)
+            except Exception:                              # noqa: BLE001
+                continue
+            if sig[0] and sig != saved.get(area):
+                out.append((kind, sig[0]))
+        return out
+
+    def _on_close(self, confirm=True):
+        """Write anything still waiting (batched alignment saves) and quit.
+
+        Picked peaks and measured areas live only in this window until they
+        are saved, so quitting with unsaved ones asks first (Yes saves,
+        No quits without, Cancel stays)."""
+        unsaved = self._unsaved_picks() if confirm else []
+        if unsaved:
+            what = " and ".join(f"{n} {k}{'s' if n != 1 else ''}" for k, n in unsaved)
+            ans = messagebox.askyesnocancel(
+                "Quit Limoncello",
+                f"{what} not saved yet.\n\nSave before quitting?", parent=self)
+            if ans is None:
+                return
+            if ans:
+                for area, kind in ((False, "picked peak"), (True, "measured area")):
+                    if not any(k == kind for k, _n in unsaved):
+                        continue
+                    was = self.area_mode
+                    self.area_mode = area
+                    try:
+                        self._gen_save()
+                    finally:
+                        self.area_mode = was
+                if self._unsaved_picks():          # the save was cancelled
+                    return
+        # an Add data folder window still open goes with the program
+        self._close_folder_picker()
         try:
             if getattr(self, "_align_save_job", None) is not None:
                 self.after_cancel(self._align_save_job)
@@ -770,6 +994,65 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                 "while Manual peak picking is on.")
         return "break"
 
+    def _save_run_name(self):
+        """The run the selection belongs to, for a suggested file name."""
+        runs = sorted({Path(p).parent.name for p in (self.selected or [])})
+        if not runs:
+            runs = sorted({Path(p).parent.name for p in (self.files or [])})
+        if not runs:
+            return "limoncello"
+        return runs[0] if len(runs) == 1 else f"{runs[0]}_and_{len(runs) - 1}_more"
+
+    def _ask_save(self, kind, title, filetypes, ext=".csv", parent=None, name=None):
+        """One save dialog for every export.
+
+        Suggests ``<run>_<kind>_<date><ext>``, opens in the folder last used
+        for this kind of file (else the last folder used at all), puts the
+        format last chosen for it first, and remembers both in the prefs.
+        Returns the chosen path, or "" when cancelled."""
+        try:
+            prefs = mark_library.load_prefs()
+        except Exception:                                  # noqa: BLE001
+            prefs = {}
+        dirs = dict(prefs.get("save_dirs") or {})
+        exts = dict(prefs.get("save_ext") or {})
+        ext = exts.get(kind, ext)
+        types = list(filetypes)
+        types.sort(key=lambda ft: 0 if ft[1].endswith(ext) else 1)   # stable
+        if name is None:
+            name = f"{self._save_run_name()}_{kind}_{datetime.now():%Y%m%d}"
+        name = re.sub(r"[^\w.+-]+", "_", name).strip("_") or kind
+        kw = dict(parent=parent or self, title=title, defaultextension=ext,
+                  filetypes=types, initialfile=name + ext)
+        last = dirs.get(kind) or dirs.get("_last") or ""
+        if last and Path(last).is_dir():
+            kw["initialdir"] = last
+        try:
+            path = filedialog.asksaveasfilename(**kw)
+        except tk.TclError:
+            path = ""
+        if not path:
+            return ""
+        folder = str(Path(path).parent)
+        dirs[kind] = dirs["_last"] = folder
+        if Path(path).suffix:
+            exts[kind] = Path(path).suffix.lower()
+        prefs["save_dirs"], prefs["save_ext"] = dirs, exts
+        try:
+            mark_library.save_prefs(prefs)
+        except Exception:                                  # noqa: BLE001
+            pass
+        return str(path)
+
+    def _table_types(self):
+        types = [("CSV (Excel-compatible)", "*.csv"), ("JSON (ML)", "*.json")]
+        try:
+            import openpyxl  # noqa: F401
+            types.insert(1, ("Excel workbook (.xlsx)", "*.xlsx"))
+        except ImportError:
+            pass
+        return types
+
     def _save_key(self, event=None):
         """Ctrl+S: save the table that is in use -- the pick table while
         picking, else the auto-genotype table."""
@@ -781,20 +1064,30 @@ class LimoncelloAnalyzerApp(tk.Tk):
     # (label, key) for Help > Keyboard shortcuts; kept beside the bindings
     SHORTCUTS = (
         ("Add data folder", "Ctrl+O"), ("Save the table in use", "Ctrl+S"),
-        ("Save graph image", "Ctrl+Shift+S"), ("Export peak table", "Ctrl+E"),
-        ("Plate map", "Ctrl+P"), ("Quit", "Ctrl+Q"), ("Open the menus", "F10 or Alt+letter"),
-        ("User manual", "F1"), ("Redraw", "F5"), ("Full screen", "F11"),
-        ("Next / previous page of graphs", "PgDn / PgUp, ↓ / ↑"),
-        ("Start / stop the tour", "Space (in the Samples list)"),
+        ("Save graph image", "Ctrl+Shift+S"), ("Export base-call peaks", "Ctrl+E"),
+        ("Plate map on / off", "Ctrl+P"), ("Genotype plate", "Ctrl+G"),
+        ("Quit", "Ctrl+Q"), ("Open the menus", "F10 or Alt+letter"),
+        ("User manual", "F1"), ("Keyboard shortcuts", "Ctrl+/"),
+        ("Redraw", "F5"), ("Full screen", "F11"),
+        ("Next / previous page of graphs", "PgDn / PgUp, ↓ / ↑, ← / →"),
+        ("Start / stop the tour", "Space"),
         ("Reset zoom", "Home, double-click or right-click a graph"),
         ("Zoom at the cursor", "mouse wheel (Ctrl: Y, Shift: pan)"),
+        ("Zoom one axis", "wheel over the axis bar; double-click it resets"),
         ("Zoom to a box", "drag (Ctrl+drag while picking)"),
         ("Pan", "middle-drag"),
+        ("Slide one graph (alignment)", "Shift+drag"),
         ("Align the graph under the mouse", "Alt+← / Alt+→ (Shift: 10 scans), Alt+Home resets"),
         ("Undo last pick", "Ctrl+Z (while picking)"),
         ("Remove a pick", "hold R and click it"),
+        ("Correct a call", "double-click the call, genotype or IS peaks"),
+        ("List the files of a run", "Enter or double-click (Data folders)"),
+        ("Pick several wells", "Ctrl-click / Shift-click (Samples list)"),
         ("Hide selected samples", "Delete (in the Samples list)"),
         ("Select all samples", "Ctrl+A"),
+        ("Plate map: add a well / a whole row or column",
+         "Ctrl-click / click the row letter or column number"),
+        ("Close a dialog", "Esc or Ctrl+W"),
         ("Leave picking / full screen, cancel a long job", "Esc"),
     )
 
@@ -847,7 +1140,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                            command=lambda: self.clear_folders(confirm=True))
         file_m.add_separator()
         file_m.add_command(label="Export sequence (FASTA)…", command=self.export_fasta)
-        file_m.add_command(label="Export peak table (CSV)…", command=self.export_peaks,
+        file_m.add_command(label="Export base-call peaks (CSV)…", command=self.export_peaks,
                            accelerator="Ctrl+E")
         file_m.add_command(label="Export trace text (V + µA)…", command=self.export_text)
         file_m.add_separator()
@@ -857,7 +1150,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         file_m.add_command(label="Save settings JSON…", command=self.save_settings)
         file_m.add_command(label="Load settings JSON…", command=self.load_settings)
         file_m.add_separator()
-        file_m.add_command(label="Exit", command=self._on_close, accelerator="Ctrl+Q")
+        file_m.add_command(label="Quit", command=self._on_close, accelerator="Ctrl+Q")
 
         view_m = tk.Menu(self, tearoff=0)
         for mode, label in [
@@ -899,8 +1192,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
         view_m.add_checkbutton(label="Baseline correction", variable=self.baseline_corr,
                                command=self._baseline_changed)
         view_m.add_command(label="Baseline window…", command=self._ask_baseline_window)
-        view_m.add_command(label="Plate map…", command=self.show_plate_map,
-                           accelerator="Ctrl+P")
+        view_m.add_checkbutton(label="Smoothing", variable=self.smooth_on,
+                               command=self._smooth_changed)
+        view_m.add_cascade(label="Smoothing method", menu=self._smooth_menu(view_m))
+        self.plate_map_on = tk.BooleanVar(
+            value=bool(mark_library.load_prefs().get("plate_map_docked", False)))
+        view_m.add_checkbutton(label="Plate map", variable=self.plate_map_on,
+                               command=lambda: self.toggle_plate_map(self.plate_map_on.get()),
+                               accelerator="Ctrl+P")
         view_m.add_command(label="Plate overlay (aligned on standard)…",
                            command=self.show_plate_overlay)
         view_m.add_cascade(label="Alignment", menu=self._alignment_menu(view_m))
@@ -920,11 +1219,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         view_m.add_cascade(label="Sort files", menu=sort_m)
 
         wrap_m = tk.Menu(self, tearoff=0)
-        wrap_var = tk.StringVar(value=str(self.wrap_rows.get()))
         for r in (2, 3, 4, 5, 6, 8):
-            wrap_m.add_radiobutton(
-                label=f"{r} rows", variable=wrap_var, value=str(r),
-                command=lambda r=r: (self.wrap_rows.set(r), self.redraw()))
+            wrap_m.add_radiobutton(label=f"{r} rows", variable=self.wrap_rows, value=r,
+                                   command=self.redraw)
         view_m.add_cascade(label="Wrap rows", menu=wrap_m)
 
         tour_m = tk.Menu(self, tearoff=0)
@@ -962,7 +1259,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         basecall_m.add_command(label="Base-call selected wells", command=self.basecall_selected)
         basecall_m.add_command(label="Base-call all wells in the list", command=self.basecall_all)
         basecall_m.add_separator()
-        basecall_m.add_command(label="⚙ Basecall settings…", command=self.open_settings)
+        basecall_m.add_command(label="⚙ Base-call settings…", command=self.open_settings)
         basecall_m.add_separator()
         basecall_m.add_radiobutton(
             label="Sequencing trace (ESD peaks)",
@@ -971,6 +1268,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             label="Processed traces (colour-separated)",
             variable=self.view_mode, value="processed", command=self.redraw)
         basecall_m.add_separator()
+        basecall_m.add_command(label="QC report of selected wells…", command=self.qc_report)
         basecall_m.add_command(label="Remove base calls", command=self.clear_basecalls)
 
         # The picking workflow and the automated one used to share one menu,
@@ -985,9 +1283,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         genotyping_m.add_separator()
         genotyping_m.add_command(label="Mark peaks as standard…",
                                  command=self._gen_mark_std)
-        genotyping_m.add_command(label="Mark IS in all shown wells",
+        genotyping_m.add_command(label="Mark standard in shown wells",
                                  command=self._gen_mark_std_batch)
-        genotyping_m.add_command(label="Marked IS wells…",
+        genotyping_m.add_command(label="Show marked standard wells…",
                                  command=self.report_marked_wells)
         genotyping_m.add_separator()
         genotyping_m.add_command(label="Undo last pick / measurement",
@@ -1010,13 +1308,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                  command=self.exit_genotyping_picking, accelerator="Esc")
 
         auto_m = tk.Menu(self, tearoff=0)
-        auto_m.add_command(label="Semi automatic standard…",
+        auto_m.add_command(label="Semi-automatic standard…",
                            command=self.semi_auto_is)
         auto_m.add_command(label="Use a saved standard…",
                            command=self.auto_use_saved_model)
         auto_m.add_command(label="Forget learned standard…",
                            command=lambda: self.forget_plate_model(confirm=True))
         auto_m.add_separator()
+        auto_m.add_command(label="Genotype plate (SNP engine)…",
+                           command=self.genotype_plate_dialog, accelerator="Ctrl+G")
         auto_m.add_command(label="Auto-genotype sample window…",
                            command=self.auto_genotype_wells)
         auto_m.add_command(label="Channel roles (standard / sample)…",
@@ -1024,16 +1324,18 @@ class LimoncelloAnalyzerApp(tk.Tk):
         auto_m.add_command(label="Minimum minor allele for a het…",
                            command=self.auto_genotype_min_frac)
         auto_m.add_separator()
-        auto_m.add_command(label="Save auto-genotype table…",
-                           command=self.auto_genotype_save)
+        auto_m.add_command(label="Save genotyping table…",
+                           command=self.auto_genotype_save, accelerator="Ctrl+S")
         auto_m.add_command(label="Export library for ML…",
                            command=self.library_export_ml)
+        auto_m.add_command(label="Library contents…", command=self.library_show)
         auto_m.add_separator()
         auto_m.add_command(label="CTCE analysis…", command=self.show_ctce)
 
         help_m = tk.Menu(self, tearoff=0)
         help_m.add_command(label="User manual…", command=self.show_help, accelerator="F1")
-        help_m.add_command(label="Keyboard shortcuts…", command=self.show_shortcuts)
+        help_m.add_command(label="Keyboard shortcuts…", command=self.show_shortcuts,
+                           accelerator="Ctrl+/")
         help_m.add_command(label="About", command=self.show_about)
 
         comments_m = tk.Menu(self, tearoff=0)
@@ -1048,6 +1350,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         fragment_m = tk.Menu(self, tearoff=0)
         fragment_m.add_command(label="Size selected wells…",
                                command=self.size_selected_fragments)
+        fragment_m.add_command(label="Sized peaks table…", command=self.show_sizing_table)
         fragment_m.add_command(label="Save the last sizing table…",
                                command=self.save_last_sizing)
         fragment_m.add_separator()
@@ -1162,24 +1465,39 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # ----- Left: folders + files -----
         left = ttk.Frame(body, width=380)
         body.add(left, weight=1)
+        # The sidebar is three panes with draggable dividers -- Data folders,
+        # the plate map (when open) and Samples -- so opening the plate map
+        # on a small screen takes room the operator can give back, instead of
+        # squeezing the Samples list to two rows.
+        side = ttk.Panedwindow(left, orient=tk.VERTICAL)
+        side.pack(fill=tk.BOTH, expand=True)
+        self._side = side
+        fpane = ttk.Frame(side)
+        spane = ttk.Frame(side)
+        side.add(fpane, weight=0)
+        side.add(spane, weight=1)
 
-        ttk.Label(left, text="⛁ Data folders", font=("", 10, "bold"),
+        ttk.Label(fpane, text="⛁ Data folders", font=("", 10, "bold"),
                   foreground="#0F3A6E").pack(anchor=tk.W, padx=4, pady=(4, 0))
-        self.folder_list = tk.Listbox(left, height=8, exportselection=False,
+        fbox = ttk.Frame(fpane)
+        fbox.pack(fill=tk.BOTH, expand=True, padx=4, pady=2)
+        self.folder_list = tk.Listbox(fbox, height=6, exportselection=False,
                                       selectmode=tk.EXTENDED,
                                       bg="#FFFFFF", highlightthickness=1,
                                       highlightbackground="#B9C2D2",
                                       activestyle="none")
-        self.folder_list.pack(fill=tk.X, padx=4, pady=2)
+        fvs = ttk.Scrollbar(fbox, orient=tk.VERTICAL, command=self.folder_list.yview)
+        fvs.pack(side=tk.RIGHT, fill=tk.Y)
+        self.folder_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         self.folder_list.bind("<<ListboxSelect>>", self._on_folder_select)
         self.folder_list.bind("<Double-Button-1>", self._on_folder_activate)
-        fscroll = ttk.Scrollbar(left, orient=tk.HORIZONTAL,
+        fscroll = ttk.Scrollbar(fpane, orient=tk.HORIZONTAL,
                                 command=self.folder_list.xview)
         fscroll.pack(fill=tk.X, padx=4)
-        self.folder_list.configure(xscrollcommand=fscroll.set)
+        self.folder_list.configure(xscrollcommand=fscroll.set, yscrollcommand=fvs.set)
         self._folder_paths: List[Path] = []
         ToolTip(self.folder_list, self._folder_tip_text)
-        fb = ttk.Frame(left)
+        fb = ttk.Frame(fpane)
         fb.pack(fill=tk.X, padx=4)
         ttk.Button(fb, text="⊕ Add…", command=self.add_folder).pack(side=tk.LEFT)
         ttk.Button(fb, text="▼ List files",
@@ -1188,13 +1506,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.folder_list.bind("<Return>", self.open_selected_runs)
         self.folder_list.bind("<KP_Enter>", self.open_selected_runs)
 
-        shead = ttk.Frame(left)
+        shead = ttk.Frame(spane)
         shead.pack(fill=tk.X, padx=4, pady=(8, 0))
+        self._samples_head = shead
+        self._build_plate_dock(side)
+        if getattr(self, "plate_map_on", None) is not None and self.plate_map_on.get():
+            self.after_idle(lambda: self.toggle_plate_map(True))
         self.samples_label = ttk.Label(shead, text="◧ Samples / files",
                                        font=("", 10, "bold"),
                                        foreground="#0F3A6E")
         self.samples_label.pack(side=tk.LEFT)
-        sbtn = ttk.Frame(left)
+        sbtn = ttk.Frame(spane)
         sbtn.pack(fill=tk.X, padx=4, pady=(2, 0))
         self._broom_img = _broom_icon(self)
         ttk.Button(sbtn, text="Clear list", image=self._broom_img,
@@ -1202,9 +1524,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
                    ).pack(side=tk.LEFT)
         ttk.Button(sbtn, text="Hide selected",
                    command=self.remove_samples).pack(side=tk.LEFT, padx=4)
+        self._show_hidden_btn = ttk.Button(sbtn, text="Show hidden",
+                                           command=self.show_hidden_samples,
+                                           state=tk.DISABLED)
+        self._show_hidden_btn.pack(side=tk.LEFT)
 
         # sort + filter row
-        srow = ttk.Frame(left)
+        srow = ttk.Frame(spane)
         srow.pack(fill=tk.X, padx=4)
         ttk.Label(srow, text="Sort:").pack(side=tk.LEFT)
         self.sort_label_var = tk.StringVar(
@@ -1223,7 +1549,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.well_entry.pack(side=tk.LEFT, padx=2)
         self.filter_var.trace_add("write", lambda *a: self.refresh_file_list())
 
-        self.file_list = tk.Listbox(left, selectmode=tk.EXTENDED, exportselection=False,
+        lbox = ttk.Frame(spane)
+        lbox.pack(fill=tk.BOTH, expand=True, padx=4, pady=2)
+        self.file_list = tk.Listbox(lbox, selectmode=tk.EXTENDED, exportselection=False,
                                     bg="#FFFFFF", fg="#1A1C22",
                                     # lime marks the selection only: on a lime
                                     # list it could hardly be seen
@@ -1231,7 +1559,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                     highlightthickness=1,
                                     highlightbackground="#B9C2D2",
                                     activestyle="none")
-        self.file_list.pack(fill=tk.BOTH, expand=True, padx=4, pady=2)
+        lvs = ttk.Scrollbar(lbox, orient=tk.VERTICAL, command=self.file_list.yview)
+        lvs.pack(side=tk.RIGHT, fill=tk.Y)
+        self.file_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.file_list.configure(yscrollcommand=lvs.set)
         self.file_list.bind("<<ListboxSelect>>", self.on_file_select)
         # which kind of click made the selection: a Ctrl/Shift click is a
         # hand-picked set (shown exactly as picked), a plain click a start
@@ -1240,7 +1571,6 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.file_list.bind("<Button-1>", lambda e: setattr(self, "_list_click", "plain"))
         self.file_list.bind("<Control-Button-1>", lambda e: setattr(self, "_list_click", "pick"))
         self.file_list.bind("<Shift-Button-1>", lambda e: setattr(self, "_list_click", "pick"))
-        self.file_list.bind("<space>", lambda e: self.toggle_tour())
         self.file_list.bind("<Down>", self._page_key)
         self.file_list.bind("<Up>", self._page_key)
         self.file_list.bind("<Left>", self._page_key)
@@ -1288,10 +1618,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # Ch5.. switches: built now, packed only when a file has those channels
         self._extra_cbs = []
         for i in range(len(CHANNEL_ORDER), MAX_CHANNELS):
-            self._extra_cbs.append(tk.Checkbutton(
+            xcb = tk.Checkbutton(
                 chan_bar, text=f" Ch{i + 1} ", variable=self.chan_show[i],
                 command=self._chan_changed, bg="#F2F4F7", fg="#000000",
-                activebackground="#F2F4F7", selectcolor="white"))
+                activebackground="#F2F4F7", selectcolor="white")
+            # packed now so the wrapping bar keeps them after Ch4; hidden
+            # (taken out again below) until a file has that channel
+            xcb.pack(side=tk.LEFT, padx=2)
+            xcb._wrap_hidden = True
+            self._extra_cbs.append(xcb)
         self._extra_shown = 0
         # the bar starts out indexed A,C,G,T; relabel to the run's dye order
         self._refresh_channel_labels()
@@ -1309,8 +1644,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
             bg="#F2F4F7", activebackground="#F2F4F7", selectcolor="white",
             command=self.redraw)
         self._time_btn.pack(side=tk.LEFT, padx=(8, 2))
+        # wide enough for the longest scheme name ("Seq ET primer (A·C·T·G)")
         self.theme_cb = ttk.Combobox(
-            chan_bar, textvariable=self.theme, width=12, state="readonly",
+            chan_bar, textvariable=self.theme, state="readonly",
+            width=max(len(t) for t in TRACE_THEMES) + 1,
             values=list(TRACE_THEMES))
         self.theme_cb.pack(side=tk.RIGHT, padx=(2, 4))
         self.theme_cb.bind("<<ComboboxSelected>>", lambda e: self.redraw())
@@ -1325,6 +1662,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # cutting off Reset view, Plate map, Tour...
         for bar in (chan_bar, self.view_bar):
             _wrap_toolbar(bar)
+        for xcb in self._extra_cbs:
+            xcb.pack_forget()
 
         # Graphs above, the table for the current mode below, with a sash the
         # user can drag; the lower pane is taken away when it has nothing to
@@ -1463,13 +1802,24 @@ class LimoncelloAnalyzerApp(tk.Tk):
                         ).pack(side=tk.LEFT, padx=4)
         ttk.Checkbutton(bar, text="Baseline", variable=self.baseline_corr,
                         command=self._baseline_changed).pack(side=tk.LEFT, padx=4)
+        # Smooth: the tick turns it on, the ▾ beside it picks how
+        sm = ttk.Checkbutton(bar, text="Smooth", variable=self.smooth_on,
+                             command=self._smooth_changed)
+        sm.pack(side=tk.LEFT, padx=(4, 0))
+        smb = ttk.Menubutton(bar, text="▾", width=2)
+        smb["menu"] = self._smooth_menu(smb)
+        smb.pack(side=tk.LEFT, padx=(0, 4))
+        smb._wrap_glue = True
+        self._smooth_btn = smb
+        ToolTip(sm, lambda: self._smooth_text())
+        ToolTip(smb, "Smoothing method and window (scans)")
         ttk.Button(bar, text="⟲ Reset view",
                    command=self._reset_zoom).pack(side=tk.RIGHT, padx=4)
         # Plate map and Align sit in the channel bar, which has room to spare;
         # the view bar is full at ordinary window widths.
         top = getattr(self, "_chan_bar", bar)
         ttk.Button(top, text="▦ Plate map",
-                   command=self.show_plate_map).pack(side=tk.RIGHT, padx=(2, 6))
+                   command=lambda: self.toggle_plate_map()).pack(side=tk.RIGHT, padx=(2, 6))
         amb = ttk.Menubutton(top, text="Align")
         amb["menu"] = self._alignment_menu(amb)
         amb.pack(side=tk.RIGHT, padx=2)
@@ -1541,7 +1891,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                    command=self.exit_genotyping_picking).pack(side=tk.RIGHT, padx=6, pady=2)
         ttk.Button(ban, text="Clear shown wells",
                    command=self._gen_clear_shown).pack(side=tk.RIGHT, padx=2, pady=2)
-        self._mode_banner_is = ttk.Button(ban, text="Mark IS in shown wells",
+        self._mode_banner_is = ttk.Button(ban, text="Mark standard in shown wells",
                                           command=self._gen_mark_std_batch)
         self._mode_banner_is.pack(side=tk.RIGHT, padx=2, pady=2)
         self._mode_banner_lbl = tk.Label(ban, bg="#FFE9A8", fg="#5A3E00", anchor="w",
@@ -1578,8 +1928,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
 
     # ----------------------------------------------------------- plate map
     PLATE_COLOURS = {
-        "hom1": ("#3B82C4", "1"), "hom2": ("#E08A2E", "2"), "het": ("#3BA55C", "H"),
-        "nocall": ("#9AA0A6", "–"), "other": ("#8E6CC7", "?"),
+        "hom1": ("#3B82C4", "1"), "hom2": ("#E08A2E", "2"), "het": ("#3BA55C", "1/2"),
+        "nocall": ("#9AA0A6", "–"), "other": ("#C9B458", "?"),
+        "new": ("#7B3FB5", ""),            # an allele past 1 and 2: text is the genotype
         "unscored": ("#FFFFFF", ""), "missing": ("#ECEDEF", ""),
     }
 
@@ -1632,56 +1983,93 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self._plate_files_cache = cache
         return cache[run]
 
-    def show_plate_map(self):
-        """A 96-well (or 384-well) map of one run: each well coloured by its
-        call, the wells on screen outlined; click to show wells."""
-        win = getattr(self, "_plate_win", None)
-        try:
-            if win is not None and win.winfo_exists():
-                win.deiconify()
-                win.lift()
-                self._plate_map_refresh(force=True)
-                return
-        except tk.TclError:
-            pass
-        runs = self._plate_runs()
-        if not runs:
-            messagebox.showinfo("Plate map", "Add a data folder first.")
-            return
-        win = tk.Toplevel(self)
-        self._plate_win = win
-        win.title("Plate map")
-        win.transient(self)
-        top = ttk.Frame(win, padding=(8, 8, 8, 2))
-        top.pack(fill=tk.X)
-        ttk.Label(top, text="Run").pack(side=tk.LEFT)
-        self._plate_run = tk.StringVar(value=runs[0])
-        cb = ttk.Combobox(top, textvariable=self._plate_run, values=runs,
-                          state="readonly", width=40)
-        cb.pack(side=tk.LEFT, padx=6)
+    PLATE_LEGEND = (("hom1", "1"), ("hom2", "2"), ("het", "1/2"), ("new", "new allele"),
+                    ("nocall", "no-call"), ("unscored", "not scored"), ("missing", "no file"))
+
+    def _build_plate_dock(self, parent):
+        """The plate map, docked in the sidebar between Data folders and
+        Samples.  Hidden until asked for (Ctrl+P, View ▸ Plate map, the ▦
+        button); whether it is open is remembered."""
+        dock = ttk.Frame(parent, padding=(4, 6, 4, 0))
+        self._plate_dock = dock
+        head = ttk.Frame(dock)
+        head.pack(fill=tk.X)
+        ttk.Label(head, text="▦ Plate map", font=("", 10, "bold"),
+                  foreground="#0F3A6E").pack(side=tk.LEFT)
+        close = ttk.Button(head, text="✕", width=2,
+                           command=lambda: self.toggle_plate_map(False))
+        close.pack(side=tk.RIGHT)
+        ToolTip(close, lambda: "Close the plate map (Ctrl+P opens it again).")
+        self._plate_run = tk.StringVar(value="")
+        cb = ttk.Combobox(head, textvariable=self._plate_run, values=[],
+                          state="readonly", width=20)
+        cb.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(6, 2))
         cb.bind("<<ComboboxSelected>>", lambda e: self._plate_map_refresh(force=True))
-        self._plate_canvas = tk.Canvas(win, bg="#FFFFFF", highlightthickness=0)
-        self._plate_canvas.pack(fill=tk.BOTH, expand=True, padx=8, pady=4)
-        legend = ttk.Frame(win, padding=(8, 0, 8, 2))
+        self._plate_run_cb = cb
+        self._plate_canvas = tk.Canvas(dock, bg="#FFFFFF", highlightthickness=0, height=140)
+        self._plate_canvas.pack(fill=tk.BOTH, expand=True, pady=(2, 0))
+        legend = ttk.Frame(dock)
         legend.pack(fill=tk.X)
-        for key, text in (("hom1", "hom-1"), ("hom2", "hom-2"), ("het", "het"),
-                          ("nocall", "no-call"), ("unscored", "not scored"),
-                          ("missing", "no file")):
+        bg = self._plate_canvas.cget("bg")
+        for n, (key, text) in enumerate(self.PLATE_LEGEND):
             col, _ = self.PLATE_COLOURS[key]
-            sw = tk.Canvas(legend, width=14, height=14, highlightthickness=0, bg=win.cget("bg"))
-            sw.create_rectangle(1, 1, 13, 13, fill=col, outline="#888")
-            sw.pack(side=tk.LEFT, padx=(6, 2))
-            ttk.Label(legend, text=text).pack(side=tk.LEFT)
-        hint = ttk.Label(win, foreground="#555", padding=(8, 0, 8, 8), justify=tk.LEFT, text=(
-            "Click a well to show it · Ctrl-click to add/remove · click a row letter "
-            "or column number for the whole row/column · red outline = on screen"))
-        hint.pack(fill=tk.X)
-        hint.bind("<Configure>", lambda e: hint.configure(wraplength=max(200, e.width - 16)))
+            cell = ttk.Frame(legend)
+            cell.grid(row=n // 4, column=n % 4, sticky="w", padx=(0, 6))
+            sw = tk.Canvas(cell, width=11, height=11, highlightthickness=0, bg=bg)
+            sw.create_rectangle(1, 1, 10, 10, fill=col, outline="#888")
+            sw.pack(side=tk.LEFT, padx=(0, 2))
+            ttk.Label(cell, text=text, font=("", 8)).pack(side=tk.LEFT)
+        marks = ttk.Label(dock, font=("", 8), foreground="#555", text=(
+            "◤ your correction · ● flagged · red outline = on screen · click a well, "
+            "Ctrl-click to add, click a row/column label for all of it"))
+        marks.pack(fill=tk.X)
+        marks.bind("<Configure>", lambda e: marks.configure(wraplength=max(150, e.width - 4)))
         self._plate_canvas.bind("<Configure>", lambda e: self._plate_map_refresh(force=True))
         self._plate_canvas.bind("<Button-1>", lambda e: self._plate_click(e, add=False))
         self._plate_canvas.bind("<Control-Button-1>", lambda e: self._plate_click(e, add=True))
-        win.geometry("640x420")
-        self._plate_map_refresh(force=True)
+
+    def _plate_map_shown(self):
+        dock = getattr(self, "_plate_dock", None)
+        side = getattr(self, "_side", None)
+        try:
+            return dock is not None and side is not None and \
+                str(dock) in [str(p) for p in side.panes()]
+        except tk.TclError:
+            return False
+
+    def toggle_plate_map(self, show=None):
+        """Open or close the docked plate map (Ctrl+P); remembered."""
+        dock = getattr(self, "_plate_dock", None)
+        if dock is None:
+            return
+        if show is None:
+            show = not self._plate_map_shown()
+        if show and not self._plate_map_shown():
+            # open at the height a 96-well plate needs at the sidebar's width
+            w = max(200, self._side.winfo_width())
+            cell = min(30.0, (w - 30) / 12)
+            self._plate_canvas.configure(height=int(14 + 8 * cell + 4))
+            self._side.insert(1, dock, weight=0)
+        elif not show and self._plate_map_shown():
+            self._side.forget(dock)
+        var = getattr(self, "plate_map_on", None)
+        if var is not None and bool(var.get()) != bool(show):
+            var.set(bool(show))
+        try:
+            prefs = mark_library.load_prefs()
+            if bool(prefs.get("plate_map_docked")) != bool(show):
+                prefs["plate_map_docked"] = bool(show)
+                mark_library.save_prefs(prefs)
+        except Exception:                                  # noqa: BLE001
+            pass
+        if show:
+            self._plate_map_refresh(force=True)
+
+    def show_plate_map(self):
+        """Open the docked plate map: a 96-well (or 384-well) map of one run,
+        each well coloured by its genotype, the wells on screen outlined;
+        click to show wells."""
+        self.toggle_plate_map(True)
 
     def show_plate_overlay(self):
         """Every well of a run in one graph, aligned on its internal standard
@@ -1698,7 +2086,36 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self, runs=self._plate_runs,
             files_for=lambda run: {p.stem: p for p in self._plate_files(run).values()},
             load=self._ensure_doc, order_for=self._doc_order,
-            show=self._show_wells, status=self.status_var.set)
+            show=self._show_wells, status=self.status_var.set,
+            rows_for=lambda run: (getattr(self, "_snp_rows", None) or {}).get(run),
+            calls_for=self._overlay_calls)
+
+    _OVERLAY_LABEL = {"hom1": "hom1", "hom2": "hom2", "het": "het", "nocall": "no-call"}
+
+    def _overlay_calls(self, run):
+        """{well: label} of the genotyping table for *run*, for the overlay:
+        the same answer the table and plate map show."""
+        out = {}
+        for r in (getattr(self, "_geno_rows", None) or []):
+            if r.get("run") != run or not r.get("well"):
+                continue
+            k = plate_class(r)
+            if k == "new":
+                out[str(r["well"])] = genotype_of(r)
+            elif k in self._OVERLAY_LABEL:
+                out[str(r["well"])] = self._OVERLAY_LABEL[k]
+        return out
+
+    def _overlay_follow(self, full=False):
+        """Keep an open overlay in step with the table: recolour after an
+        edit, draw again after the plate was genotyped anew."""
+        ov = getattr(self, "_overlay_win", None)
+        if ov is None or not ov.exists():
+            return
+        try:
+            ov.refresh() if full else ov.recolour()
+        except Exception as exc:                           # noqa: BLE001
+            print(f"plate overlay: {exc}", file=sys.stderr)
 
     def _show_wells(self, paths):
         """Show *paths* in the main viewer, selected in the file list."""
@@ -1721,55 +2138,81 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if any(r > "H" for r, _c in files) or any(c > 12 for _r, c in files):
             rows, ncol = "ABCDEFGHIJKLMNOP", 24
         cv = self._plate_canvas
-        w = max(200, cv.winfo_width())
-        h = max(150, cv.winfo_height())
-        cell = max(12, min((w - 30) / ncol, (h - 24) / len(rows)))
-        return rows, ncol, cell, 26, 20
+        x0, y0 = 20, 14
+        w = max(160, cv.winfo_width())
+        h = cv.winfo_height()
+        if h <= 1:
+            h = int(cv.cget("height"))
+        # the pane's size is the operator's (drag the dividers): fit in it
+        cell = max(8.0, min(34.0, (w - x0 - 2) / ncol, (h - y0 - 2) / len(rows)))
+        return rows, ncol, cell, x0, y0
 
     def _plate_map_refresh(self, force=False):
-        win = getattr(self, "_plate_win", None)
+        if getattr(self, "_plate_canvas", None) is None or not self._plate_map_shown():
+            return
+        # the run box follows the runs listed; when the wells on screen move
+        # to another run, the map goes with them
+        runs = self._plate_runs()
         try:
-            if win is None or not win.winfo_exists():
-                return
+            self._plate_run_cb.configure(values=runs)
         except tk.TclError:
             return
+        sel_run = Path(self.selected[0]).parent.name if self.selected else ""
+        if sel_run and sel_run != getattr(self, "_plate_follow", None):
+            self._plate_follow = sel_run
+            self._plate_run.set(sel_run)
+        if self._plate_run.get() not in runs:
+            self._plate_run.set(sel_run if sel_run in runs else (runs[0] if runs else ""))
         run = self._plate_run.get()
-        files = self._plate_files(run)
-        calls = {}
+        files = self._plate_files(run) if run else {}
+        cells = {}
         for r in (getattr(self, "_geno_rows", None) or []):
             if r.get("run") == run and r.get("well"):
                 rc = self._well_rc(str(r["well"]))
                 if rc:
-                    calls[rc] = r.get("call", "")
+                    cells[rc] = r
         shown = {self._well_rc(Path(p).stem) for p in (self.selected or [])[: self._graph_count() * 4]
                  if Path(p).parent.name == run}
         cv = self._plate_canvas
         cv.delete("all")
         rows, ncol, cell, x0, y0 = self._plate_geometry(files)
         self._plate_layout = (rows, ncol, cell, x0, y0)
-        small = cell < 26
+        small = cell < 22
         for c in range(1, ncol + 1):
             cv.create_text(x0 + (c - 0.5) * cell, y0 / 2, text=str(c),
-                           font=("DejaVu Sans", 7 if small else 9), tags=("hdr", f"col{c}"))
+                           font=("DejaVu Sans", 7), tags=("hdr", f"col{c}"))
         for ri, r in enumerate(rows):
             cv.create_text(x0 / 2, y0 + (ri + 0.5) * cell, text=r,
-                           font=("DejaVu Sans", 7 if small else 9, "bold"), tags=("hdr", f"row{r}"))
+                           font=("DejaVu Sans", 7, "bold"), tags=("hdr", f"row{r}"))
             for c in range(1, ncol + 1):
                 rc = (r, c)
+                row = cells.get(rc)
                 if rc not in files:
                     key = "missing"
                 else:
-                    key = self._call_class(calls.get(rc, ""))
+                    key = plate_class(row) if row else "unscored"
                 fill, mark = self.PLATE_COLOURS[key]
+                if key == "new":
+                    mark = genotype_of(row)
                 xa, ya = x0 + (c - 1) * cell + 1, y0 + ri * cell + 1
+                xb, yb = xa + cell - 2, ya + cell - 2
                 on = rc in shown
-                cv.create_rectangle(xa, ya, xa + cell - 2, ya + cell - 2, fill=fill,
+                cv.create_rectangle(xa, ya, xb, yb, fill=fill,
                                     outline="#D62828" if on else "#B8BDC4",
-                                    width=3 if on else 1)
-                if mark and not small:
-                    cv.create_text(xa + cell / 2 - 1, ya + cell / 2 - 1, text=mark,
-                                   fill="#FFFFFF" if key != "unscored" else "#333",
-                                   font=("DejaVu Sans", 9, "bold"))
+                                    width=3 if on else 1, tags=(f"well{r}{c}", key))
+                if mark and not (small and len(mark) > 1):
+                    cv.create_text((xa + xb) / 2, (ya + yb) / 2, text=mark,
+                                   fill="#FFFFFF",
+                                   font=("DejaVu Sans", 7 if len(mark) > 2 or small else 8, "bold"))
+                if row and is_edited(row):
+                    k = max(4, cell * 0.3)
+                    cv.create_polygon(xa, ya, xa + k, ya, xa, ya + k, fill="#1A1C22",
+                                      outline="", tags=("edited", f"edited{r}{c}"))
+                if row and (row.get("flags") or "").strip():
+                    d = max(2, cell * 0.12)
+                    cv.create_oval(xb - 2 * d - 1, ya + 1, xb - 1, ya + 2 * d + 1,
+                                   fill="#D62828", outline="#FFFFFF",
+                                   tags=("flagged", f"flagged{r}{c}"))
 
     def _plate_click(self, event, add=False):
         layout = getattr(self, "_plate_layout", None)
@@ -1852,10 +2295,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
     def _build_settings_dialog(self):
         """Advanced base-call parameters in a separate (hidden) window."""
         win = tk.Toplevel(self)
-        win.title("⚙ Basecall settings (advanced)")
+        win.title("⚙ Base-call settings (advanced)")
         win.geometry("380x620")
         win.minsize(340, 420)
         win.withdraw()
+        # the window's X and Ctrl+W hide it too: destroyed, it could not be
+        # opened again (open_settings only shows this one window)
+        win.protocol("WM_DELETE_WINDOW", win.withdraw)
         self.settings_win = win
 
         frm = ttk.Frame(win)
@@ -1890,7 +2336,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
 
         def scale(parent, var, lo, hi, res):
             tk.Scale(parent, from_=lo, to=hi, variable=var, orient=tk.HORIZONTAL,
-                     resolution=res, showvalue=0, highlightthickness=0,
+                     resolution=res, showvalue=1, highlightthickness=0,
                      relief=tk.FLAT, length=280, troughcolor="#DCE4EF",
                      bg="#F2F4F7", activebackground="#DCE4EF", sliderrelief=tk.RAISED
                      ).pack(fill=tk.X)
@@ -1964,13 +2410,26 @@ class LimoncelloAnalyzerApp(tk.Tk):
         ttk.Label(f, text="End (0=full)").pack(anchor=tk.W)
         ttk.Entry(f, textvariable=self.scan_end, width=10).pack(anchor=tk.W)
 
-        bf = ttk.Frame(inner)
-        bf.pack(fill=tk.X, padx=6, pady=8)
+        # The buttons sit below the scrolled settings, always in view -- at
+        # the end of the scrolled page they were off screen.
+        bf = ttk.Frame(frm, padding=(6, 6))
+        bf.pack(side=tk.BOTTOM, fill=tk.X, before=canvas)
+        ttk.Button(bf, text="Close", command=win.withdraw).pack(side=tk.RIGHT, padx=(4, 0))
         ttk.Button(bf, text="Apply + redraw",
-                   command=self.apply_knobs_redraw).pack(fill=tk.X, pady=2)
-        ttk.Button(bf, text="Base-call selected wells with these",
-                   command=self.basecall_selected).pack(fill=tk.X, pady=2)
-        ttk.Button(bf, text="Close", command=win.withdraw).pack(fill=tk.X, pady=(4, 2))
+                   command=self.apply_knobs_redraw).pack(side=tk.RIGHT, padx=(4, 0))
+        ttk.Button(bf, text="Base-call selected",
+                   command=self.basecall_selected).pack(side=tk.LEFT)
+
+        def wheel(e):
+            if getattr(e, "widget", None) is not None and \
+                    e.widget.winfo_class() in ("Scale", "TCombobox", "Spinbox", "TSpinbox"):
+                return None
+            step = -1 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 1
+            canvas.yview_scroll(step * 3, "units")
+            return "break"
+        for seq in ("<Button-4>", "<Button-5>", "<MouseWheel>"):
+            win.bind(seq, wheel)
+        win.bind("<Escape>", lambda e: win.withdraw())
 
     def open_settings(self):
         frm = getattr(self, "_settings_frame", None)
@@ -2000,9 +2459,28 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._mark_folders()
         return len(runs), added
 
+    def _run_tint(self, run: Path) -> str:
+        """The run's own pale colour (see RUN_TINTS), given in the order the
+        runs were added and kept while the run stays in the list."""
+        tints = self.__dict__.setdefault("_run_tints", {})
+        key = str(Path(run).resolve())
+        if key not in tints:
+            tints[key] = RUN_TINTS[len(tints) % len(RUN_TINTS)]
+        return tints[key]
+
+    def _file_tint(self, f: Path, runs: dict) -> str:
+        """The tint of the listed run *f* lies in (``runs``: resolved run
+        path -> tint), white when none."""
+        for parent in Path(f).resolve().parents:
+            t = runs.get(str(parent))
+            if t:
+                return t
+        return "#FFFFFF"
+
     def _mark_folders(self):
         """Data folders: runs whose files are in the Samples list are ticked
-        and shaded, the rest are only available."""
+        and shown in their own colour (their files in Samples share it), the
+        rest are only available."""
         fl = getattr(self, "folder_list", None)
         if fl is None:
             return
@@ -2015,7 +2493,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 fl.insert(i, text)
                 if sel:
                     fl.selection_set(i)
-            fl.itemconfig(i, bg=LIMON_PALE if on else "#FFFFFF",
+            fl.itemconfig(i, bg=self._run_tint(p) if on else "#FFFFFF",
                           fg="#1A1C22" if on else "#555B66")
 
     def open_selected_runs(self, _evt=None):
@@ -2063,9 +2541,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.file_list.selection_clear(0, tk.END)
         self._after_runs_changed()
 
-    def _pick_folders(self) -> List[Path]:
-        """Pick one or more folders. Prefer zenity (a proper picker where you
-        can Ctrl-click several folders); fall back to the Tk chooser."""
+    def _pick_folders(self, done) -> None:
+        """Pick one or more folders and call ``done(paths)`` (an empty list
+        when cancelled).  Prefer zenity (a proper picker where you can
+        Ctrl-click several folders); fall back to the Tk chooser.
+
+        zenity runs beside the window, not in its place: the main window
+        keeps drawing and answering while the picker is open, and quitting
+        closes the picker too (it used to freeze the window, and a click on
+        Quit waited and quit just after a folder was picked)."""
         start = str(self._folder_paths[-1].parent) if self._folder_paths else ""
         if shutil.which("zenity"):
             cmd = ["zenity", "--file-selection", "--directory", "--multiple",
@@ -2074,22 +2558,71 @@ class LimoncelloAnalyzerApp(tk.Tk):
             if start:
                 cmd.append(f"--filename={start}/")
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
-                if r.returncode != 0:
-                    return []
-                return [Path(p) for p in r.stdout.splitlines() if p.strip()]
-            except Exception:
-                pass
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, text=True)
+            except Exception:                              # noqa: BLE001
+                proc = None
+            if proc is not None:
+                self._folder_picker = proc
+                self.status_var.set("Add data folder: choose in the folder window "
+                                    "(Cancel there to stop)")
+
+                def poll():
+                    if getattr(self, "_folder_picker", None) is not proc:
+                        return                  # closed by quitting
+                    if proc.poll() is None:
+                        self._picker_job = self.after(150, poll)
+                        return
+                    self._folder_picker = self._picker_job = None
+                    out = proc.communicate()[0] or ""
+                    if proc.returncode != 0:            # Cancel or the window closed
+                        out = ""
+                    if not out:
+                        self.status_var.set("Add data folder: cancelled")
+                    done([Path(x) for x in out.splitlines() if x.strip()])
+                self._picker_job = self.after(150, poll)
+                return
         d = filedialog.askdirectory(parent=self,
                                     title="Select a folder with run folders "
                                           "(rsd / scf / ab1 / text)")
-        return [Path(d)] if d else []
+        done([Path(d)] if d else [])
+
+    def _close_folder_picker(self) -> bool:
+        """Close the Add data folder window if it is open; True if it was."""
+        proc = getattr(self, "_folder_picker", None)
+        self._folder_picker = None
+        job = getattr(self, "_picker_job", None)
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass
+            self._picker_job = None
+        if proc is None or proc.poll() is not None:
+            return False
+        try:
+            proc.terminate()
+            proc.wait(timeout=2)
+        except Exception:                                  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:                              # noqa: BLE001
+                pass
+        return True
 
     def add_folder(self):
         # A folder that holds many runs (e.g. an OY collection) loads every
         # run; selecting a single run folder loads just that run. Several
         # folders can be picked at once.
-        roots = self._pick_folders()
+        proc = getattr(self, "_folder_picker", None)
+        if proc is not None and proc.poll() is None:
+            self.status_var.set("The Add data folder window is already open: pick "
+                                "a folder there, or Cancel it")
+            self.bell()
+            return
+        self._pick_folders(self._add_picked_folders)
+
+    def _add_picked_folders(self, roots):
         if not roots:
             return
         total_added = 0
@@ -2196,6 +2729,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.redraw()
         self.status_var.set(f"Removed {n} sample file(s) from the list")
 
+    def show_hidden_samples(self):
+        """Bring back the wells hidden with Hide selected / Delete; the runs
+        listed stay as they are."""
+        n = len(self.excluded)
+        self.excluded.clear()
+        self.refresh_file_list()
+        self.status_var.set(f"Showing {n} hidden file(s) again" if n else "Nothing is hidden")
+
     def clear_folders(self, confirm: bool = False):
         if confirm and self._folder_paths and not self._confirm(
                 "Clear folders",
@@ -2204,6 +2745,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         self.folders.clear()
         self._folder_paths.clear()
+        self._run_tints = {}                # colours start again from the first
         self.active_runs.clear()
         self.excluded.clear()
         self.selected = []
@@ -2250,11 +2792,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self.file_list.insert(tk.END, *(f"{f.parent.name}/{f.name}"
                                             for f in self.files))
         colorize = len(self.files) <= 5000  # keep huge runs fast
+        tints = {str(p.resolve()): self._run_tint(p) for p in folders}
         vis: dict = {}
         for i, f in enumerate(self.files):
             if colorize:
                 ext = f.suffix.lower().lstrip(".")
-                self.file_list.itemconfig(i, fg=SRC_FG.get(ext, "#000"))
+                # the text says the file type, the row the run it is from
+                self.file_list.itemconfig(i, fg=SRC_FG.get(ext, "#000"),
+                                          bg=self._file_tint(f, tints))
             vis[str(f.resolve())] = i
         # keep a selection if possible
         sel_idxs = []
@@ -2268,8 +2813,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
         exts = " ".join(sorted({f".{f.suffix.lower().lstrip('.')}" for f in self.files}))
         scope = f"{len(folders)} of {len(self.folders)} run folder(s)"
         if hasattr(self, "samples_label"):
+            hidden = len(self.excluded)
             self.samples_label.configure(
-                text=f"◧ Samples / files  ({len(self.files)})")
+                text=f"◧ Samples / files  ({len(self.files)})"
+                     + (f"  · {hidden} hidden" if hidden else ""))
+        btn = getattr(self, "_show_hidden_btn", None)
+        if btn is not None:
+            btn.configure(state=tk.NORMAL if self.excluded else tk.DISABLED)
         self.status_var.set(f"{len(self.files)} files ({exts or 'none'}) in {scope}"
                             + ("  [filtered]" if filt else ""))
         # The genotyping table shows the library's calls for the runs in
@@ -2280,6 +2830,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self._geno_runs_shown = runs
             self._plate_files_cache = {}        # folders changed: re-scan
             self._sync_geno_table()
+            self._plate_map_refresh()
 
     def select_all_samples(self, _evt=None):
         """Select every sample in the list (Ctrl+A)."""
@@ -2337,7 +2888,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     return i
         return self.cycle_pos
 
-    def _page_by(self, delta: int):
+    def _page_by(self, delta: int, defer: bool = False):
         """Manual paging: advance/retreat the selection window by n graphs."""
         m = len(self.files)
         if m == 0:
@@ -2367,7 +2918,22 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if idxs:
             self.status_var.set("Page: " + "  ".join(
                 f"{p.parent.name}/{p.name}" for p in self.selected))
-        self.redraw()
+        if defer:
+            self._request_redraw()
+        else:
+            self.redraw()
+
+    def _request_redraw(self):
+        """Redraw once the queued events are handled.  A held ↓ sends a key
+        repeat every ~30 ms while a page takes far longer to draw: each
+        repeat only moves the selection, and the graphs are drawn once for
+        where the paging ends instead of once per key."""
+        if getattr(self, "_redraw_job", None) is not None:
+            return
+        def run():
+            self._redraw_job = None
+            self.redraw()
+        self._redraw_job = self.after_idle(run)
 
     def _overlay_page(self, delta, n):
         """List indices of the next/previous n wells (every run of each), for
@@ -2409,9 +2975,73 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return None
         keys = event.keysym
         if keys in ("Down", "Right", "Page_Down"):
-            self._page_by(1)
+            self._page_by(1, defer=True)
         else:
-            self._page_by(-1)
+            self._page_by(-1, defer=True)
+        return "break"
+
+    TEXT_CLASSES = ("Entry", "TEntry", "Text", "Spinbox", "TSpinbox",
+                    "Combobox", "TCombobox")
+
+    def _typing(self):
+        """True while the keyboard focus is in a text field."""
+        try:
+            w = self.focus_get()
+        except (tk.TclError, KeyError):
+            return False
+        return w is not None and w.winfo_class() in self.TEXT_CLASSES
+
+    def _dialog_of(self, event):
+        """The dialog window *event* happened in, or None for the main
+        window, menus, tooltips, combobox lists and message boxes."""
+        try:
+            top = event.widget.winfo_toplevel()
+            if top is self or top.winfo_class() != "Toplevel":
+                return None
+            if top.wm_overrideredirect() or top.state() == "withdrawn":
+                return None
+            return top
+        except (tk.TclError, AttributeError, KeyError):
+            return None
+
+    def _dialog_close_key(self, event):
+        """Esc / Ctrl+W in a dialog: close it the way its own close button
+        (or the window's X) does, so dialogs that only hide stay reusable."""
+        top = self._dialog_of(event)
+        if top is None:
+            return None
+        if event.keysym == "Escape" and getattr(event.widget, "winfo_class", lambda: "")() \
+                in ("TCombobox", "Combobox"):
+            return None                               # Esc closes its list first
+        try:
+            cmd = top.protocol("WM_DELETE_WINDOW")
+            if cmd:
+                top.tk.eval(cmd)
+            else:
+                top.destroy()
+        except tk.TclError:
+            pass
+        return "break"
+
+    def _dialog_help_key(self, event):
+        if self._dialog_of(event) is None:
+            return None
+        self.show_help()
+        return "break"
+
+    def _space_key(self, event=None):
+        """Space starts / stops the auto-tour anywhere in the main window --
+        not in a text field, and not on a button, where Space presses it."""
+        try:
+            w = self.focus_get()
+            cls = w.winfo_class() if w is not None else ""
+        except (tk.TclError, KeyError):
+            cls = ""
+        if cls in self.TEXT_CLASSES or cls in (
+                "Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton",
+                "TRadiobutton", "Menubutton", "TMenubutton"):
+            return None
+        self.toggle_tour()
         return "break"
 
     def _page_key_root(self, event):
@@ -2432,9 +3062,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # the key before this toplevel one ever saw it, so the arrows felt dead
         # exactly where the operator was working.
         if keys in ("Down", "Right", "Page_Down"):
-            self._page_by(1)
+            self._page_by(1, defer=True)
         else:
-            self._page_by(-1)
+            self._page_by(-1, defer=True)
         return None
 
     # ------------------------------------------------------------------ tour
@@ -2506,6 +3136,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
             view_mode=self.view_mode.get(),
             baseline_correct=bool(self.baseline_corr.get()),
             baseline_correct_window=self._baseline_window(),
+            display_smooth=bool(self.smooth_on.get()),
+            display_smooth_method=self.smooth_method.get(),
+            display_smooth_window=int(self.smooth_window.get()),
             signal_start=int(self.scan_start.get()),
             signal_end=int(self.scan_end.get()),
         )
@@ -2555,7 +3188,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
 
     def basecall_selected(self):
         if not self.selected:
-            messagebox.showinfo("Basecall", "Select one or more wells in the list.")
+            messagebox.showinfo("Base-call", "Select one or more wells in the list.")
             return
         if self._busy:
             return
@@ -2574,7 +3207,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     break
                 try:
                     if doc.source == "rsd":
-                        self.status_var.set(f"Basecalling {done + 1}/{total}: "
+                        self.status_var.set(f"Base-calling {done + 1}/{total}: "
                                             f"{path.name} ({self.settings.basecaller})…")
                         run_basecall(doc, self._settings_for(doc, self.settings))
                     else:
@@ -2582,7 +3215,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                             f"params for {doc.source} files — "
                                             f"showing container bases")
                 except Exception as e:
-                    messagebox.showerror("Basecall error", f"{path.name}:\n{e}")
+                    messagebox.showerror("Base-call error", f"{path.name}:\n{e}")
                     break
                 done += 1
                 # keep the window (and the whole desktop) responsive on big jobs
@@ -2592,7 +3225,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             if self.winfo_exists():
                 self.status_var.set(
                     f"Cancelled after {done} well(s)" if self._cancel
-                    else f"Basecalled {total} well(s)")
+                    else f"Base-called {total} well(s)")
                 self.redraw()
                 self._show_sequence()
         finally:
@@ -2603,8 +3236,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         n = len(self.files)
         if n > 96 and not messagebox.askyesno(
-                "Basecall all",
-                f"Basecall all {n} wells?\n\nThis runs for a long time and uses "
+                "Base-call all",
+                f"Base-call all {n} wells?\n\nThis runs for a long time and uses "
                 "a lot of CPU/memory. You can press Esc to cancel.", parent=self):
             return
         self.selected = list(self.files)
@@ -2743,7 +3376,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self.pick_table = None
             self.pick_tree = None
         tblf = ttk.Frame(self.below)
-        tblf.pack(fill=tk.X, padx=4, pady=2)
+        tblf.pack(fill=tk.BOTH, expand=True, padx=4, pady=2)
         if area:
             cols = ("run", "well", "ch", "start", "stop", "mid", "h V", "area")
             widths = {"run": 90, "well": 58, "ch": 34, "start": 48, "stop": 48,
@@ -2752,12 +3385,12 @@ class LimoncelloAnalyzerApp(tk.Tk):
             stretch = ("run", "well")
         else:
             cols = ("well", "scan", "duplex", "ch", "kind", "h V", "area",
-                    "frac", "MF")
+                    "frac", "MF", "call")
             widths = {"well": 60, "scan": 54, "duplex": 58, "ch": 34,
                       "kind": 62, "h V": 66, "area": 66, "frac": 50,
-                      "MF": 52}
-            left_anchor = ("well", "kind")
-            stretch = ("scan", "kind")
+                      "MF": 52, "call": 110}
+            left_anchor = ("well", "kind", "call")
+            stretch = ("scan", "kind", "call")
         self.pick_tree = ttk.Treeview(tblf, columns=cols, show="headings",
                                       height=4)
         for c in cols:
@@ -2765,10 +3398,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self.pick_tree.column(c, width=widths[c],
                                   anchor="w" if c in left_anchor else "e",
                                   stretch=(c in stretch))
-        vs = ttk.Scrollbar(tblf, orient=tk.VERTICAL, command=self.pick_tree.yview)
-        self.pick_tree.configure(yscrollcommand=vs.set)
-        self.pick_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        vs.pack(side=tk.RIGHT, fill=tk.Y)
+        _scrolled(tblf, self.pick_tree)
         # The pick table takes focus when the operator clicks a peak; give it
         # the same arrow paging as the file list so the arrows keep working.
         for seq in ("<Up>", "<Down>", "<Left>", "<Right>",
@@ -3109,7 +3739,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self.status_var.set(
                 f"{path.parent.name}/{path.name} · well {pk.doc.well}: "
                 f"removed peak scan {gone['scan']} · {gone['base']}. "
-                "Pick the correct peak, then Mark IS in shown wells.")
+                "Pick the correct peak, then Mark standard in shown wells.")
             self.redraw()
             self._sync_pick_table()
             return
@@ -3441,7 +4071,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._data_full = self._full_xlim
         self._update_ref_full()
         self._refresh_align_titles()
-        self.fig.tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.25, pad=0.3)
+        self._tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.25, pad=0.3)
         self._add_volt_label()
         self._apply_zoom()
         self.canvas.draw_idle()
@@ -3464,20 +4094,28 @@ class LimoncelloAnalyzerApp(tk.Tk):
                         r["start_scan"], r["end_scan"], r["midpoint"],
                         f"{r['height_V']:.3f}", f"{r['area_Vscan']:.1f}"))
             return
+        import scorer
         for path in self._gen_paths():
             pk = self._gen_pickers.get(str(path.resolve()))
             if pk is None:
                 continue
-            for r in sorted(pk.records,
-                            key=lambda r: (int(r["scan"]), int(r["col"]),
-                                           int(r.get("gid", 0)))):
+            # the genotype the picks add up to (scorer.score_rows, the same
+            # rules as `scorer.py peaks`); export_rows has this scan order
+            try:
+                calls = [x.get("call", "") for x in scorer.score_rows(pk.export_rows())]
+            except Exception:                              # noqa: BLE001
+                calls = []
+            recs = sorted(pk.records, key=lambda r: (int(r["scan"]), int(r["col"]),
+                                                     int(r.get("gid", 0))))
+            for j, r in enumerate(recs):
                 fr = pk.clust_frac(r) if r["kind"] == "main" else None
                 ma = pk.mass_action(r) if r["kind"] == "main" else None
                 self.pick_tree.insert("", tk.END, values=(
                     pk.doc.well, r["scan"], pk.duplex_of(r), r["base"],
                     r["kind"], f"{r['height']:.3f}", f"{r['area']:.1f}",
                     f"{fr:.3f}" if fr else "",
-                    f"{ma['mf']:.3f}" if ma else ""))
+                    f"{ma['mf']:.3f}" if ma else "",
+                    calls[j] if j < len(calls) else ""))
 
     def _gen_picker_active(self):
         """The picker to act on: the well of the last click, else the first
@@ -3574,7 +4212,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         """Place the IS in every displayed well from the plate's learned shape.
 
         96 wells is 384 clicks; nobody does that twice.  This uses the geometry
-        fitted by "Semi automatic standard…", so the wells are placed the way
+        fitted by "Semi-automatic standard…", so the wells are placed the way
         the operator's own marks say rather than by whatever spacing detection
         happens to guess on each trace -- the guess is wrong often enough
         (it locks onto noise in a third of the ABCC2 wells) that leaning on it
@@ -3587,7 +4225,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         operator picked.
         """
         import genotyping
-        if not self._require_picking("Mark IS in all shown wells"):
+        if not self._require_picking("Mark standard in shown wells"):
             return
         paths = self._gen_paths()
         if not paths:
@@ -3596,7 +4234,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
 
         # The operator's own clicks are the authority: any displayed well that
         # carries picked mains but no standard yet is marked right now, so
-        # "pick four peaks on five wells, then Mark IS in all shown wells"
+        # "pick four peaks on five wells, then Mark standard in shown wells"
         # works as written instead of refusing until a model exists.
         picked = []
         for path in paths:
@@ -3638,7 +4276,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             msg += ("\n\nThese are saved in the library. Run Auto genotyping ▸ "
                     "Auto-genotype sample window…\nto genotype the plate — "
                     "it learns the standard from these marks itself.")
-            messagebox.showinfo("Mark IS in all shown wells", msg)
+            messagebox.showinfo("Mark standard in shown wells", msg)
             return
 
         channel = simpledialog.askinteger(
@@ -3654,7 +4292,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         model = self._model_for(paths[0])
         if model is None:
             messagebox.showinfo(
-                "Mark IS in all shown wells",
+                "Mark standard in shown wells",
                 "Mark a few wells by hand first (or let Auto-genotype learn "
                 "from marks\nit already has), then use this. Nothing is "
                 "placed without a shape to\nplace it with, because the "
@@ -3692,14 +4330,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if failed:
             msg += f"  {len(failed)} had no quartet found — click those by hand."
             messagebox.showwarning(
-                "Mark IS in all shown wells",
+                "Mark standard in shown wells",
                 msg + "\n\nNo standard found in:\n"
                 + ", ".join(w for w, _ in failed[:24])
                 + ("\n…" if len(failed) > 24 else "")
                 + "\n\nTurn on Manual peak picking… and click the four IS peaks "
                   "on the standard channel, then Mark peaks as standard…")
         else:
-            messagebox.showinfo("Mark IS in all shown wells", msg)
+            messagebox.showinfo("Mark standard in shown wells", msg)
 
     def report_marked_wells(self):
         """List the wells carrying an IS mark, and say what the model knows.
@@ -3722,7 +4360,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.status_var.set(f"{total} well(s) marked as the internal standard.")
         if not total:
             messagebox.showinfo(
-                "Marked IS wells",
+                "Marked standard wells",
                 "No wells are marked as the internal standard in this "
                 "session.\n\nTurn on Manual genotyping ▸ Manual peak picking…, click "
                 "the four IS peaks\nin a well, then Manual genotyping ▸ Mark peaks as "
@@ -3738,7 +4376,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                  if self._auto_is_model is not None else
                  "Not learned yet — Auto-genotype will fit it from these marks.")
         messagebox.showinfo(
-            "Marked IS wells",
+            "Marked standard wells",
             f"{total} well{'' if total == 1 else 's'} marked as the internal "
             f"standard in this session:\n" + "".join(lines) +
             f"\n\nPlate standard: {model}\n")
@@ -3797,12 +4435,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         except OSError:
             pass
         try:
-            path = filedialog.asksaveasfilename(
-                title="Export library (ML)", defaultextension=".csv",
-                initialdir=str(mark_library.LIBRARY_DIR),
-                initialfile="library.csv",
-                filetypes=[("CSV", "*.csv"), ("JSON Lines", "*.jsonl")],
-                parent=self)
+            path = self._ask_save("ml_library", "Export library (ML)",
+                                  [("CSV", "*.csv"), ("JSON Lines", "*.jsonl")],
+                                  name=f"limoncello_library_{datetime.now():%Y%m%d}")
         except tk.TclError:
             path = ""
         if not path:
@@ -4106,7 +4741,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         targets = self._auto_targets()
         if not targets:
             messagebox.showinfo(
-                "Semi automatic internal standard",
+                "Semi-automatic internal standard",
                 "Select the wells of one run in the list first.\n\nThe "
                 "standard is learned per plate, so pick one run's worth of "
                 "wells (or a subset of it).")
@@ -4118,13 +4753,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
             is_col = genotyping.acgt_index_for_channel(run_order, is_c)
             samp_col = genotyping.acgt_index_for_channel(run_order, sa_c)
         except ValueError as e:
-            messagebox.showerror("Semi automatic internal standard", str(e))
+            messagebox.showerror("Semi-automatic internal standard", str(e))
             return
 
         runs = {p.parent.name for p in targets}
         if len(runs) > 1:
             messagebox.showerror(
-                "Semi automatic internal standard",
+                "Semi-automatic internal standard",
                 f"The selection spans {len(runs)} runs:\n"
                 f"{', '.join(sorted(runs)[:4])}"
                 f"{'…' if len(runs) > 4 else ''}\n\n"
@@ -4157,7 +4792,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             else:
                 where = "No marked wells found"
             messagebox.showinfo(
-                "Semi automatic internal standard",
+                "Semi-automatic internal standard",
                 f"{where}.\n\n"
                 "Mark the internal standard in at least two wells first.\n\n"
                 "On the standard channel, pick the standard's main peaks and "
@@ -4166,7 +4801,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 "you mark, the\ntighter the learned shape and the fewer wells "
                 "need checking.")
             self.status_var.set(
-                f"Semi automatic: {len(seeds)} marked well"
+                f"Semi-automatic: {len(seeds)} marked well"
                 f"{'s' if len(seeds) != 1 else ''}, need at least 2.")
             return
 
@@ -4178,7 +4813,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             model, found = genotyping.semi_auto_plate_model(
                 traces, seeds, is_col, samp_col=samp_col)
         except ValueError as e:
-            messagebox.showerror("Semi automatic internal standard", str(e))
+            messagebox.showerror("Semi-automatic internal standard", str(e))
             return
 
         # Write the learned standards back into the pickers, as ordinary marks.
@@ -4228,7 +4863,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             msg += ("A few wells are weak; they carry std-weak and are worth "
                     "a look.\n\n")
         msg += "Now run Auto genotyping ▸ Auto-genotype sample window…."
-        messagebox.showinfo("Semi automatic internal standard", msg)
+        messagebox.showinfo("Semi-automatic internal standard", msg)
 
     def _model_mark(self, pk, model, col):
         """Place the plate's learned standard on one picker, as a tagged mark.
@@ -4456,14 +5091,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
             models[run] = (self._auto_learn_from_marks(paths, is_c, sa_c, run_base)
                            or self._auto_models.get(run)
                            or self._auto_saved_model)
-        self._auto_rows = []
+        new_rows = []
         self.status_var.set(f"Auto-genotyping {len(targets)} wells…")
         self.update_idletasks()
         for i, path in enumerate(targets, start=1):
             try:
                 doc = self._ensure_doc(path)
             except Exception as e:            # unreadable file, not fatal
-                self._auto_rows.append(
+                new_rows.append(
                     {"run": path.parent.name, "well": path.stem,
                      "call": "no-call", "frac": 0.0, "flags": "load-error",
                      "hom1": 0.0, "hom2": 0.0, "het1": 0.0, "het2": 0.0,
@@ -4489,7 +5124,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                         manual_std = [int(pair[0]) for pair in pk.std]
                 except Exception:
                     manual_std = None
-                self._auto_rows.append(genotyping.auto_genotype(
+                new_rows.append(genotyping.auto_genotype(
                     doc, is_channel=is_c, sample_channel=sa_c,
                     base_order=self._doc_order(doc), cut=genotyping.DEFAULT_IS_CUT,
                     run_name=path.parent.name,
@@ -4502,17 +5137,19 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # What was measured and called goes to the library as it stands, so
         # the machine-learning export has a labelled row for every well the
         # plate produced -- not only the ones with marks.
-        self._library_store_results(self._auto_rows)
-        self._build_auto_table()
+        # Through the same funnel as Genotype plate: a well the operator
+        # corrected keeps the correction (the new engine answer is kept
+        # beside it), and other runs' rows stay in the table.
+        kept = self._adopt_results(new_rows)
         calls = {}
-        for r in self._auto_rows:
+        for r in new_rows:
             calls[r["call"]] = calls.get(r["call"], 0) + 1
         summary = ", ".join(f"{v} {k}" for k, v in sorted(calls.items()))
         # Without a learned model, wells with no hand mark cannot be scored at
         # all -- there is no built-in geometry to fall back on, deliberately.
         # Say so up front rather than returning a table of no-calls the user has
         # to work out the meaning of.
-        unplaced = sum(1 for r in self._auto_rows
+        unplaced = sum(1 for r in new_rows
                        if r.get("std_source") in ("none", ""))
         note = ""
         if unplaced and self._auto_is_model is None:
@@ -4524,9 +5161,196 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if self._auto_is_model_note:
             note = f"  {self._auto_is_model_note}" + note
         self.status_var.set(
-            f"Auto-genotyped {len(self._auto_rows)} wells "
-            f"(standard Ch{is_c}, sample Ch{sa_c}): {summary}.{note}")
+            f"Auto-genotyped {len(new_rows)} wells "
+            f"(standard Ch{is_c}, sample Ch{sa_c}): {summary}.{note}"
+            + (f"  {kept} corrected well(s) kept your call." if kept else ""))
         self.redraw()
+
+    # ------------------------------------------------- one engine, one result
+    def genotype_plate_runs(self, runs, assay="plate vote", is_ch=None, sa_ch=None,
+                            matrix=None):
+        """Genotype whole runs with the SNP engine
+        (:func:`snp_genotyping.genotype_plate`) and make its rows the result
+        set every view reads: the table, the plate map, the overlay, Save.
+
+        *assay* is "plate vote" (the standard found by the plate's own
+        agreement) or a template name in ``ctce_standard.TEMPLATES`` (REV3L
+        #668/#672...), which also names alleles past Homo2 ("2/4").  A well
+        the operator corrected keeps the correction: the new engine call is
+        recorded beside it, not over it."""
+        import snp_genotyping as sg
+        import ctce_standard as cs
+        tpl = None if assay == "plate vote" else cs.TEMPLATES[assay]
+        if tpl is not None and tpl.channels:
+            is_ch = is_ch or tpl.channels[0]
+            sa_ch = sa_ch or tpl.channels[1]
+        self._snp_rows = getattr(self, "_snp_rows", {})
+        new_rows = []
+        for run in runs:
+            files = self._plate_files(run)
+            docs = {}
+            for i, (rc, path) in enumerate(sorted(files.items())):
+                if i % 12 == 0:
+                    self.status_var.set(f"Genotype plate: loading {run} "
+                                        f"({i + 1}/{len(files)})…")
+                    self.update_idletasks()
+                try:
+                    docs[path.stem] = self._ensure_doc(path)
+                except Exception:                          # noqa: BLE001
+                    continue
+            if not docs:
+                continue
+            self.status_var.set(f"Genotype plate: calling {run}…")
+            self.update_idletasks()
+            order = self._doc_order(next(iter(docs.values())))
+            raw = sg.genotype_plate(docs, base_order=order, is_channel=is_ch,
+                                    sample_channel=sa_ch, run_name=run,
+                                    matrix=matrix, template=assay if tpl else None)
+            self._snp_rows[run] = raw
+            for w in sorted(raw):
+                new_rows.append(snp_table_row(raw[w], run, assay, is_ch or 0, sa_ch or 0))
+        done = {r["run"] for r in new_rows}
+        kept = self._adopt_results(new_rows, replace_runs=done)
+        counts = {}
+        for r in new_rows:
+            g = genotype_of(r) or "no-call"
+            counts[g] = counts.get(g, 0) + 1
+        summary = ", ".join(f"{n}× {g}" for g, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+        self.status_var.set(
+            f"Genotyped {len(new_rows)} wells in {len(done)} run(s) ({assay}): {summary}"
+            + (f"; {kept} corrected well(s) kept your call" if kept else ""))
+        self.redraw()
+        return new_rows
+
+    def _adopt_results(self, new_rows, replace_runs=()):
+        """Take an engine's fresh rows into the one result set the table,
+        plate map, overlay and Save read -- for every engine alike.
+
+        Corrections are carried over (:meth:`_keep_edits`); the rows replace
+        the same wells (or, with *replace_runs*, those whole runs) in the
+        session; the library stores engine answers and corrections under
+        their own label.  Returns how many corrections were kept."""
+        kept = self._keep_edits(new_rows)
+        keys = {(r.get("run"), r.get("well")) for r in new_rows}
+        replace_runs = set(replace_runs)
+        self._auto_rows = [r for r in (getattr(self, "_auto_rows", None) or [])
+                           if r.get("run") not in replace_runs
+                           and (r.get("run"), r.get("well")) not in keys] + list(new_rows)
+        self._library_store_results([r for r in new_rows if not is_edited(r)])
+        self._library_store_results([r for r in new_rows if is_edited(r)],
+                                    label_source="edited")
+        self._overlay_full_pending = True
+        if getattr(self, "_auto_tree", None) is None:
+            self._build_auto_table()
+        else:
+            self._sync_geno_table()
+        return kept
+
+    def _keep_edits(self, new_rows):
+        """Carry the operator's corrections onto freshly genotyped rows.  The
+        engine's new answer is kept beside the correction (``engine_call``,
+        ``engine_genotype``), so a later Revert goes to what it says now."""
+        kept = 0
+        index = {(x.get("run"), x.get("well")): x
+                 for x in (getattr(self, "_auto_rows", None) or [])}
+        for r in new_rows:
+            old = index.get((r.get("run"), r.get("well")))
+            if old is None:
+                old = ((self._library_wells(r["run"]) or {}).get(r["well"]) or {}).get("result")
+            if not old or not is_edited(old):
+                continue
+            r["engine_call"], r["engine_genotype"] = r.get("call", ""), genotype_of(r)
+            r["call"], r["genotype"] = old.get("call", r.get("call", "")), genotype_of(old)
+            r["history"] = list(old.get("history") or [])
+            r["edited"] = True
+            kept += 1
+        return kept
+
+    def genotype_plate_dialog(self):
+        """Auto genotyping ▸ Genotype plate…: pick runs and the assay."""
+        import ctce_standard as cs
+        runs = self._plate_runs()
+        if not runs:
+            messagebox.showinfo("Genotype plate", "Add a data folder first.")
+            return None
+        win = tk.Toplevel(self)
+        win.title("Genotype plate")
+        win.transient(self)
+        frm = ttk.Frame(win, padding=12)
+        frm.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(frm, text="Runs").grid(row=0, column=0, sticky="nw")
+        lb = tk.Listbox(frm, selectmode=tk.EXTENDED, height=min(8, len(runs)),
+                        exportselection=False, width=40)
+        for r in runs:
+            lb.insert(tk.END, r)
+        active = {p.parent.name for p in (self.selected or [])} or {runs[0]}
+        for i, r in enumerate(runs):
+            if r in active:
+                lb.selection_set(i)
+        lb.grid(row=0, column=1, columnspan=3, sticky="ew", pady=(0, 8))
+        lvs = ttk.Scrollbar(frm, orient=tk.VERTICAL, command=lb.yview)
+        lvs.grid(row=0, column=4, sticky="ns", pady=(0, 8))
+        lb.configure(yscrollcommand=lvs.set)
+        prefs = mark_library.load_prefs()
+        assays = ["plate vote"] + list(cs.TEMPLATES)
+        assay = tk.StringVar(value=prefs.get("snp_assay") if prefs.get("snp_assay") in assays
+                             else "plate vote")
+        ttk.Label(frm, text="Assay").grid(row=1, column=0, sticky="w")
+        acb = ttk.Combobox(frm, textvariable=assay, values=assays, state="readonly", width=16)
+        acb.grid(row=1, column=1, sticky="w")
+        note = ttk.Label(frm, foreground="#555", wraplength=360, justify=tk.LEFT)
+        note.grid(row=2, column=1, columnspan=3, sticky="w", pady=(2, 8))
+        chans = ["auto", "1", "2", "3", "4"]
+        is_v, sa_v = tk.StringVar(value="auto"), tk.StringVar(value="auto")
+        ttk.Label(frm, text="Standard on").grid(row=3, column=0, sticky="w")
+        ttk.Combobox(frm, textvariable=is_v, values=chans, state="readonly",
+                     width=6).grid(row=3, column=1, sticky="w")
+        ttk.Label(frm, text="Sample on").grid(row=3, column=2, sticky="e", padx=(8, 4))
+        ttk.Combobox(frm, textvariable=sa_v, values=chans, state="readonly",
+                     width=6).grid(row=3, column=3, sticky="w")
+        mat = tk.BooleanVar(value=False)
+        ttk.Checkbutton(frm, text="Remove dye overlap (the plate's own matrix)",
+                        variable=mat).grid(row=4, column=1, columnspan=3, sticky="w", pady=(8, 0))
+
+        def on_assay(_e=None):
+            a = assay.get()
+            if a == "plate vote":
+                note.configure(text="The standard is found by the plate's own wells "
+                                    "agreeing on its spacing.")
+                is_v.set("auto"), sa_v.set("auto")
+            else:
+                t = cs.TEMPLATES[a]
+                extra = ", ".join(n for n, _ in t.alleles)
+                note.configure(text=f"Template {a}: band proportions from marked wells"
+                               + (f"; names allele {extra} past Homo2" if extra else "") + ".")
+                if t.channels:
+                    is_v.set(str(t.channels[0])), sa_v.set(str(t.channels[1]))
+        acb.bind("<<ComboboxSelected>>", on_assay)
+        on_assay()
+        result = {}
+
+        def go(_e=None):
+            picked = [runs[i] for i in lb.curselection()]
+            if not picked:
+                return
+            prefs = mark_library.load_prefs()
+            prefs["snp_assay"] = assay.get()
+            mark_library.save_prefs(prefs)
+            result["runs"] = picked
+            win.destroy()
+            result["rows"] = self.genotype_plate_runs(
+                picked, assay.get(),
+                None if is_v.get() == "auto" else int(is_v.get()),
+                None if sa_v.get() == "auto" else int(sa_v.get()),
+                "peaks" if mat.get() else None)
+        btns = ttk.Frame(frm)
+        btns.grid(row=5, column=0, columnspan=4, sticky="e", pady=(12, 0))
+        ttk.Button(btns, text="Genotype", command=go).pack(side=tk.RIGHT)
+        ttk.Button(btns, text="Cancel", command=win.destroy).pack(side=tk.RIGHT, padx=6)
+        win.bind("<Return>", go)
+        win.bind("<Escape>", lambda e: win.destroy())
+        win._go = go
+        return win
 
     def _build_auto_table(self):
         """The genotyping table under the graphs.
@@ -4553,7 +5377,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 pass
             self._auto_tree = None
             self._auto_table = None
-        cols = ("well", "call", "frac", "hom1", "hom2", "het1", "het2",
+        cols = ("well", "call", "genotype", "frac", "hom1", "hom2", "het1", "het2",
                 "snr1", "snr2", "snr3", "snr4", "ispeaks", "called", "conf",
                 "flags", "reason")
         self._auto_cols = cols              # the editors address columns by
@@ -4561,8 +5385,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         tblf = ttk.Frame(self.below)
         bar = ttk.Frame(tblf)
         bar.pack(fill=tk.X, padx=2, pady=(2, 0))
-        ttk.Label(bar, text="double-click a call or the IS peaks to correct "
-                            "them").pack(side=tk.LEFT)
+        ttk.Label(bar, text="double-click a call, genotype or the IS peaks to "
+                            "correct them · yellow = your correction").pack(side=tk.LEFT)
         ttk.Button(bar, text="Save table\u2026",
                    command=self.auto_genotype_save).pack(side=tk.RIGHT)
         # The pick table has to exist and be visible for manual picks to stay
@@ -4570,11 +5394,11 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if self.pick_tree is None and self.genotyping_active and not self.area_mode:
             self._build_pick_table()
         tree = ttk.Treeview(tblf, columns=cols, show="headings", height=8)
-        widths = {"well": 56, "call": 74, "frac": 48, "hom1": 56, "hom2": 56,
+        widths = {"well": 56, "call": 74, "genotype": 64, "frac": 48, "hom1": 56, "hom2": 56,
                   "het1": 56, "het2": 56, "snr1": 46, "snr2": 46, "snr3": 46,
                   "snr4": 46, "ispeaks": 104, "called": 104, "conf": 76,
                   "flags": 90, "reason": 200}
-        left = ("well", "call", "ispeaks", "called", "conf", "flags", "reason")
+        left = ("well", "call", "genotype", "ispeaks", "called", "conf", "flags", "reason")
         headings = {"ispeaks": "IS peaks", "called": "called peaks"}
         for c in cols:
             tree.heading(c, text=headings.get(c, c))
@@ -4588,6 +5412,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # column of mostly-blank cells it was easy to miss, so the row itself
         # turns red.
         tree.tag_configure("flagged", foreground="#B00020")
+        # The operator's own corrections: a pale yellow, so a reviewed plate
+        # shows at a glance which calls are a person's and which the engine's.
+        tree.tag_configure("edited", background="#FFF6CC")
         # Double-click opens the editor for call or IS
         tree.bind("<Double-1>", self._auto_edit_call)
         # Selecting a line navigates: the table is a second view of the same
@@ -4598,10 +5425,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         for seq in ("<Up>", "<Down>", "<Left>", "<Right>",
                     "<Page_Up>", "<Page_Down>"):
             tree.bind(seq, self._page_key)
-        vs = ttk.Scrollbar(tblf, orient=tk.VERTICAL, command=tree.yview)
-        tree.configure(yscrollcommand=vs.set)
-        tree.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        vs.pack(side=tk.RIGHT, fill=tk.Y)
+        box = ttk.Frame(tblf)                 # the bar above is packed: grid apart
+        box.pack(fill=tk.BOTH, expand=True)
+        _scrolled(box, tree)
         self._auto_tree = tree
         self._auto_table = tblf
         # Which pane owns the slot underneath the graphs is decided in one
@@ -4652,8 +5478,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         tree = getattr(self, "_auto_tree", None)
         if tree is None:
             return
-        for iid in tree.get_children():
-            tree.delete(iid)
+        tree.delete(*tree.get_children())
         self._geno_rows = self._geno_row_source()
         self._auto_iids = {}
         for i, r in enumerate(self._geno_rows):
@@ -4668,7 +5493,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             ) if x)
             iid = str(i)
             tree.insert("", tk.END, iid=iid, values=(
-                r.get("well", ""), r.get("call", ""),
+                r.get("well", ""), r.get("call", ""), genotype_of(r),
                 f"{r.get('frac', 0.0):.3f}",
                 f"{r.get('hom1', 0.0):.0f}", f"{r.get('hom2', 0.0):.0f}",
                 f"{r.get('het1', 0.0):.0f}", f"{r.get('het2', 0.0):.0f}",
@@ -4681,10 +5506,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 tags.append("manual")
             if (r.get("flags") or "").strip():
                 tags.append("flagged")
+            if is_edited(r):
+                tags.append("edited")
             if tags:
                 tree.item(iid, tags=tuple(tags))
             self._auto_iids[(r.get("run"), r.get("well"))] = iid
         self._plate_map_refresh()
+        self._overlay_follow(full=getattr(self, "_overlay_full_pending", False))
+        self._overlay_full_pending = False
+        # the refill cleared the tree's selection: let the rows of the wells
+        # on screen be marked again even though the wells did not change
+        self._followed = None
         self._below_refresh()
         self._below_follow()
 
@@ -4986,7 +5818,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if self._geno_row(i) is None:
             return
         colid = self._auto_tree.identify_column(event.x)
-        if colid == self._geno_col("call"):
+        if colid in (self._geno_col("call"), self._geno_col("genotype")):
             self._auto_edit_call_at(i, event)
         elif colid == self._geno_col("ispeaks"):
             self._auto_edit_is_at(i, event)
@@ -5021,43 +5853,118 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # Closing with the window-manager X has to release the editor slot,
         # or the next double-click is refused and the table looks dead.
         win.protocol("WM_DELETE_WINDOW", self._auto_edit_close)
-        ttk.Label(win, text="Genotype:").pack(side=tk.LEFT, padx=(8, 4), pady=6)
-        var = tk.StringVar(value=row.get("call", ""))
-        om = ttk.Combobox(win, textvariable=var, values=list(CALLS),
-                          state="readonly", width=12)
-        om.pack(side=tk.LEFT, padx=(0, 8), pady=6)
-        win._apply = lambda: self._auto_edit_apply(i, var)
-        win._var = var
-        btn = ttk.Button(win, text="Apply", command=win._apply)
-        btn.pack(side=tk.LEFT, padx=2, pady=6)
-        btn = ttk.Button(win, text="Cancel", command=self._auto_edit_close)
-        btn.pack(side=tk.LEFT, padx=2, pady=6)
-        # Enter commits the highlighted value and picking one applies at once,
+        frm = ttk.Frame(win, padding=(8, 6))
+        frm.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(frm, text="Genotype:").grid(row=0, column=0, sticky="w", padx=(0, 4))
+        # A genotype in allele numbers ("2/4") or one of the scorer's calls;
+        # the box is editable, so an allele the list does not offer can be typed.
+        var = tk.StringVar(value=genotype_of(row) or row.get("call", ""))
+        om = ttk.Combobox(frm, textvariable=var, width=12,
+                          values=list(GENOTYPE_CHOICES) + [c for c in CALLS if c not in
+                                                           ("hom-1", "hom-2", "het")])
+        om.grid(row=0, column=1, sticky="w")
+        note = tk.StringVar(value="")
+        ttk.Label(frm, text="Note:").grid(row=1, column=0, sticky="w", padx=(0, 4), pady=(4, 0))
+        ttk.Entry(frm, textvariable=note, width=28).grid(
+            row=1, column=1, columnspan=4, sticky="ew", pady=(4, 0))
+        win._apply = lambda: self._auto_edit_apply(i, var, note)
+        win._revert = lambda: self._auto_edit_revert(i, note)
+        win._var, win._note = var, note
+        ttk.Button(frm, text="Apply", command=win._apply).grid(row=0, column=2, padx=(6, 2))
+        ttk.Button(frm, text="Cancel", command=self._auto_edit_close).grid(row=0, column=3, padx=2)
+        if "engine_call" in row:
+            said = row.get("engine_genotype") or row.get("engine_call") or "no-call"
+            ttk.Label(frm, foreground="#555", text=f"Engine said: {said}").grid(
+                row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+            ttk.Button(frm, text="Revert to engine", command=win._revert).grid(
+                row=2, column=2, columnspan=2, sticky="e", pady=(4, 0))
+        hist = history_text(row)
+        if hist:
+            ttk.Label(frm, foreground="#555", text=hist.replace("; ", "\n"),
+                      justify=tk.LEFT, wraplength=360).grid(
+                row=3, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        # Enter commits the typed value and picking one applies at once,
         # the same single-gesture rhythm as a spreadsheet dropdown.
         om.bind("<Return>", lambda _e: win._apply())
         om.bind("<<ComboboxSelected>>", lambda _e: win._apply())
         win.bind("<Escape>", lambda _e: self._auto_edit_close())
         win.geometry(f"+{max(0, int(x))}+{max(0, int(y))}")
         om.focus_set()
+        om.select_range(0, tk.END)
         self._grab_when_viewable(win)
 
-    def _auto_edit_apply(self, i, var):
+    @staticmethod
+    def _parse_genotype_entry(text):
+        """(call, genotype) for what the operator typed, or None.
+
+        "2/4" or "4" are genotypes; a scorer call ("het", "no-call") gives
+        the genotype it stands for ("1/2", "")."""
+        from scorer import CALLS
+        t = str(text or "").strip().replace(" ", "")
+        if is_genotype(t):
+            alleles = t.split("/")
+            if len(alleles) == 2 and alleles[0] == alleles[1]:
+                t = alleles[0]
+            elif len(alleles) == 2 and int(alleles[0]) > int(alleles[1]):
+                t = f"{alleles[1]}/{alleles[0]}"
+            return call_for_genotype(t), t
+        c = t.lower().replace("_", "-")
+        if c in CALLS:
+            return c, genotype_of({"call": c})
+        return None
+
+    def _auto_edit_apply(self, i, var, note=None):
         """Commit the operator's override into the row that Save writes.
 
         The library records whose call it is: an operator's answer is a label
-        worth training on, the engine's guess only a prediction.
+        worth training on, the engine's guess only a prediction.  The first
+        change keeps the engine's answer beside it, and every change is
+        logged in the row's history, so Revert and the export can say what
+        the engine said and who changed it when.
         """
         row = self._geno_row(i)
         if row is None:
             self._auto_edit_close()
             return
-        row["call"] = var.get()
+        parsed = self._parse_genotype_entry(var.get())
+        if parsed is None:
+            messagebox.showerror(
+                "Genotype", f"{var.get()!r} is not a genotype.\n"
+                "Type allele numbers such as 2, 1/2 or 2/4, or pick a call.")
+            return
+        call, geno = parsed
+        before = genotype_of(row) or row.get("call", "") or "no-call"
+        after = geno or call
+        if (call, geno) == (row.get("call", ""), genotype_of(row)):
+            self._auto_edit_close()
+            return
+        record_edit(row, "genotype", before, after,
+                    (note.get().strip() if note is not None else ""))
+        row["call"], row["genotype"] = call, geno
         self._adopt_row(row)
         self._library_store_results([row], label_source="edited")
-        col = self._geno_col("call")
-        if getattr(self, "_auto_tree", None) is not None and col:
-            self._auto_tree.set(str(i), col, row["call"])
         self._auto_edit_close()
+        self._sync_geno_table()
+
+    def _auto_edit_revert(self, i, note=None):
+        """Put the engine's own answer back on a corrected well.  The history
+        keeps the correction and the revert, so nothing is lost."""
+        row = self._geno_row(i)
+        if row is None or "engine_call" not in row:
+            self._auto_edit_close()
+            return
+        before = genotype_of(row) or row.get("call", "") or "no-call"
+        call = row.get("engine_call") or "no-call"
+        geno = row.get("engine_genotype") or ""
+        record_edit(row, "revert", before, geno or call,
+                    (note.get().strip() if note is not None else ""))
+        row["call"], row["genotype"] = call, geno
+        row["edited"] = False
+        row["label_source"] = "engine"
+        self._adopt_row(row)
+        self._library_store_results([row], label_source="engine")
+        self._auto_edit_close()
+        self._sync_geno_table()
 
     def _auto_edit_close(self):
         win = getattr(self, "_auto_edit_win", None)
@@ -5233,6 +6140,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
         except Exception as exc:                       # noqa: BLE001
             messagebox.showerror("Standard", f"{well}: {exc}")
             return
+        # the re-read row inherits the well's story: what the engine said
+        # first, every earlier correction, and now this new standard
+        for k in ("history", "engine_call", "engine_genotype"):
+            if k in row:
+                new[k] = row[k]
+        before_std = str(row.get("std_scans") or row.get("std_scans_manual") or "")
+        record_edit(new, "standard", before_std, "/".join(str(s) for s in scans))
         self._adopt_row(new)
         self._library_store_results([new], label_source="edited")
         if getattr(self, "_auto_tree", None) is not None:
@@ -5244,30 +6158,25 @@ class LimoncelloAnalyzerApp(tk.Tk):
     def auto_genotype_save(self):
         """Write the auto-genotype rows out through the shared save_table, so
         they land in the same CSV/XLSX/JSON shapes as the manual pick table."""
-        if not self._auto_rows:
+        if getattr(self, "_auto_tree", None) is not None:
+            self._sync_geno_table()
+        rows = list(getattr(self, "_geno_rows", None) or self._geno_row_source())
+        if not rows:
             messagebox.showinfo(
-                "Save auto-genotype table",
-                "Run Auto genotyping ▸ Auto-genotype selected "
-                "wells\nfirst.")
+                "Save genotyping table",
+                "Nothing genotyped yet: run Auto genotyping ▸ Genotype plate "
+                "(Ctrl+G) first.")
             return
         from genotyping import save_table
-        types = [("CSV (Excel-compatible)", "*.csv"), ("JSON (ML)", "*.json")]
-        try:
-            import openpyxl  # noqa: F401
-            types.insert(1, ("Excel workbook (.xlsx)", "*.xlsx"))
-        except ImportError:
-            pass
-        path = filedialog.asksaveasfilename(parent=self, defaultextension=".csv",
-                                            filetypes=types)
+        path = self._ask_save("genotypes", "Save genotyping table", self._table_types())
         if not path:
             return
         try:
-            save_table(Path(path), self._auto_rows)
+            save_table(Path(path), export_rows(rows))
         except Exception as e:
-            messagebox.showerror("Save auto-genotype table", str(e))
+            messagebox.showerror("Save genotyping table", str(e))
             return
-        self.status_var.set(f"Saved {len(self._auto_rows)} auto-genotype "
-                            f"rows to {Path(path).name}.")
+        self.status_var.set(f"Saved {len(rows)} genotyping rows to {Path(path).name}.")
 
     def _gen_save(self):
         from genotyping import save_table
@@ -5293,22 +6202,34 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 "Pick some peaks first, then save." if not self.area_mode
                 else "Measure something first, then save.")
             return
-        types = [("CSV (Excel-compatible)", "*.csv"), ("JSON (ML)", "*.json")]
-        try:
-            import openpyxl  # noqa: F401
-            types.insert(1, ("Excel workbook (.xlsx)", "*.xlsx"))
-        except ImportError:
-            pass
-        path = filedialog.asksaveasfilename(parent=self, defaultextension=".csv",
-                                            filetypes=types)
+        types = self._table_types()
+        if not self.area_mode:
+            # the picks scored into calls, as `scorer.py peaks` does
+            import scorer
+            try:
+                rows = scorer.score_rows(rows)
+            except Exception as e:                         # noqa: BLE001
+                print(f"scorer: {e}", file=sys.stderr)
+            types = types + [("HTML report (call per well)", "*.html")]
+        path = self._ask_save("areas" if self.area_mode else "peaks",
+                              "Save areas" if self.area_mode else "Save peaks table",
+                              types)
         if not path:
             return
         try:
-            save_table(path, rows)
+            if path.lower().endswith((".html", ".htm")):
+                import scorer
+                Path(path).write_text(scorer.html_report(
+                    summary_rows=scorer.well_summary(rows),
+                    title="Limoncello genotypes from picked peaks"), encoding="utf-8")
+            else:
+                save_table(path, rows)
         except Exception as e:
             messagebox.showerror("Save peaks table",
                                  f"Could not write file:\n{e}")
             return
+        self._saved_picks = dict(getattr(self, "_saved_picks", {}))
+        self._saved_picks[bool(self.area_mode)] = self._picks_signature(bool(self.area_mode))
         wells = sorted({r["well"] for r in rows})
         unit = "area" if self.area_mode else "peak"
         self.status_var.set(f"Saved {len(rows)} {unit} rows ({len(wells)} well"
@@ -5337,6 +6258,29 @@ class LimoncelloAnalyzerApp(tk.Tk):
     def _size_quality_changed(self):
         self.size_min_quality = int(self.size_quality_var.get())
         self.redraw()
+
+    def _crosstalk_text(self, path, m):
+        """Leftover crosstalk on this run's clean single-dye peaks, with and
+        without the correction: how well the matrix works."""
+        import spectral
+        chans = {}
+        for p in self._plate_files(path.parent.name).values():
+            try:
+                chans[p.stem] = np.asarray(self._ensure_doc(p).channels, float)
+            except Exception:                              # noqa: BLE001
+                continue
+        try:
+            before = spectral.leftover_crosstalk(chans, None)
+            after = spectral.leftover_crosstalk(chans, m)
+        except Exception as e:                             # noqa: BLE001
+            return f"Leftover crosstalk: could not be measured ({e})."
+        if not before or not after:
+            return "Leftover crosstalk: no clean single-dye peaks on this run to measure it."
+        return ("Leftover crosstalk on clean single-dye peaks (strongest other channel, "
+                "own channel = 1; lower is better):\n"
+                f"  without correction  median {before[0]:.3f}   90 % {before[1]:.3f}\n"
+                f"  with this matrix    median {after[0]:.3f}   90 % {after[1]:.3f}"
+                f"   ({after[2]} peaks in {len(chans)} wells)")
 
     def show_dye_matrix(self):
         """The dye-overlap matrix for the selected well's run: where it comes
@@ -5369,25 +6313,134 @@ class LimoncelloAnalyzerApp(tk.Tk):
             text = (f"Run {path.parent.name}\nMatrix: {m.name}\nFrom: {m.source}\n\n"
                     "How much of each dye (column) every channel (row) sees; the "
                     "dye's own channel is 1.  Sizing removes this overlap.\n\n"
-                    + "\n".join(lines))
+                    + "\n".join(lines) + "\n\n" + self._crosstalk_text(path, m))
         self.status_var.set("Ready")
         win = tk.Toplevel(self)
         win.title("Dye-overlap matrix")
-        t = tk.Text(win, width=78, height=16, font=("DejaVu Sans Mono", 10))
+        tf = ttk.Frame(win)
+        tf.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+        t = tk.Text(tf, width=78, height=16, wrap=tk.NONE, font=("TkFixedFont", 10))
         t.insert("1.0", text)
         t.configure(state="disabled")
-        t.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+        _scrolled(tf, t)
         ttk.Button(win, text="Close", command=win.destroy).pack(pady=(0, 8))
+
+    SIZING_COLS = ("well", "channel", "dye", "scan", "length_bp", "height", "area",
+                   "snr", "quality", "flags", "ladder_ok")
+
+    def show_sizing_table(self):
+        """Fragment analysis ▸ Sized peaks table…: the last sizing on screen --
+        every sized peak, the ladder bands on request, and each well's
+        warnings -- instead of only in the saved file.  Double-click a row
+        to show that well."""
+        res_list = list(getattr(self, "_last_sizing", None) or [])
+        if not res_list:
+            messagebox.showinfo("Sized peaks", "Nothing has been sized yet: "
+                                "Fragment analysis ▸ Size selected wells… first.", parent=self)
+            return None
+        win = tk.Toplevel(self)
+        win.title(f"Sized peaks — {len(res_list)} well(s)")
+        win.transient(self)
+        win.geometry("980x560")
+        top = ttk.Frame(win, padding=(8, 8, 8, 2))
+        top.pack(fill=tk.X)
+        bands = tk.BooleanVar(value=False)
+        good = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text="Show the ladder bands too", variable=bands,
+                        command=lambda: fill()).pack(side=tk.LEFT)
+        ttk.Checkbutton(top, text="Only quality ≥ 50", variable=good,
+                        command=lambda: fill()).pack(side=tk.LEFT, padx=8)
+        count = ttk.Label(top, foreground="#555")
+        count.pack(side=tk.RIGHT)
+        mid = ttk.Frame(win)
+        mid.pack(fill=tk.BOTH, expand=True, padx=8)
+        cols = ("kind",) + self.SIZING_COLS
+        tree = ttk.Treeview(mid, columns=cols, show="headings", height=14)
+        widths = {"kind": 70, "well": 60, "channel": 60, "dye": 70, "scan": 60,
+                  "length_bp": 80, "height": 70, "area": 80, "snr": 60, "quality": 60,
+                  "flags": 260, "ladder_ok": 70}
+        for c in cols:
+            tree.heading(c, text={"length_bp": "size (bp)", "snr": "S/N",
+                                  "ladder_ok": "ladder ok"}.get(c, c),
+                         command=lambda c=c: sort_by(c))
+            tree.column(c, width=widths.get(c, 70), stretch=(c == "flags"),
+                        anchor="w" if c in ("kind", "well", "dye", "flags") else "e")
+        tree.tag_configure("std", foreground="#666")
+        tree.tag_configure("low", foreground="#B00020")
+        _scrolled(mid, tree)
+        warn = scrolledtext.ScrolledText(win, height=5, wrap=tk.WORD)
+        warn.pack(fill=tk.X, padx=8, pady=(6, 0))
+        lines = [f"{r.well or r.file}: {w}" for r in res_list for w in r.warnings]
+        warn.insert("1.0", "\n".join(lines) if lines else "No sizing warnings.")
+        warn.configure(state="disabled")
+        bot = ttk.Frame(win, padding=8)
+        bot.pack(fill=tk.X)
+        ttk.Button(bot, text="Close", command=win.destroy).pack(side=tk.RIGHT)
+        ttk.Button(bot, text="Save table…", command=self.save_last_sizing).pack(side=tk.RIGHT, padx=4)
+        paths = {}
+        state = {"sort": None, "rev": False}
+
+        def rows():
+            out = []
+            for r in res_list:
+                paths[str(r.well or r.file)] = r.path
+                if bands.get():
+                    for b in r.standards:
+                        out.append(("standard", {**b, "well": b.get("well", r.well)}))
+                for x in r.rows:
+                    if good.get() and float(x.get("quality") or 0) < 50:
+                        continue
+                    out.append(("sample", x))
+            return out
+
+        def fmt(v):
+            return f"{v:g}" if isinstance(v, float) else ("" if v is None else str(v))
+
+        def fill():
+            data = rows()
+            if state["sort"]:
+                c = state["sort"]
+
+                def key(kr):
+                    v = kr[1].get(c)
+                    return (0, float(v)) if isinstance(v, (int, float)) else (1, str(v or ""))
+                data.sort(key=key, reverse=state["rev"])
+            tree.delete(*tree.get_children())
+            for kind, r in data:
+                tags = ("std",) if kind == "standard" else (
+                    ("low",) if float(r.get("quality") or 0) < 50 else ())
+                tree.insert("", tk.END, values=[kind] + [fmt(r.get(c)) for c in self.SIZING_COLS],
+                            tags=tags)
+            n = sum(1 for k, _r in data if k == "sample")
+            count.configure(text=f"{n} sized peak(s) · {len(lines)} warning(s)")
+
+        def sort_by(c):
+            state["rev"] = (state["sort"] == c) and not state["rev"]
+            state["sort"] = c
+            fill()
+
+        def show(_e=None):
+            sel = tree.selection()
+            if not sel:
+                return
+            well = tree.set(sel[0], "well")
+            p = paths.get(well)
+            if p:
+                self._show_wells([Path(p)])
+        tree.bind("<Double-1>", show)
+        tree.bind("<Return>", show)
+        fill()
+        win._tree, win._fill, win._bands, win._good, win._show = tree, fill, bands, good, show
+        return win
 
     def save_last_sizing(self):
         """Save the last sizing again (CSV / JSON table, or an HTML report)."""
         if not self._last_sizing:
             messagebox.showinfo("Fragment sizing", "Nothing has been sized yet.")
             return
-        out = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".csv",
-            filetypes=[("CSV (standards + sized peaks)", "*.csv"),
-                       ("JSON", "*.json"), ("HTML report", "*.html")])
+        out = self._ask_save("sizing", "Save sizing", [
+            ("CSV (standards + sized peaks)", "*.csv"), ("JSON", "*.json"),
+            ("HTML report", "*.html")])
         if not out:
             return
         from scorer import sizing_html, write_rows
@@ -5400,7 +6453,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         except Exception as e:                              # noqa: BLE001
             messagebox.showerror("Fragment sizing", f"Could not write file:\n{e}")
             return
-        self.status_var.set(f"Saved the sizing of {len(self._last_sizing)} well(s) → {out}")
+        self.status_var.set(f"Sized and saved {len(self._last_sizing)} well(s) → {out}")
 
     def size_selected_fragments(self):
         """Size the selected wells against a size-standard ladder.
@@ -5448,15 +6501,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             mark_library.save_prefs(prefs)
         except Exception:                                  # noqa: BLE001
             pass
-        out = filedialog.asksaveasfilename(
-            parent=self, defaultextension=".csv",
-            filetypes=[("CSV (standards + sized peaks)", "*.csv"), ("JSON", "*.json"),
-                       ("HTML report", "*.html")])
-        if not out:
-            return
-
-        from scorer import sizing_html, write_rows
-        from fragment_sizing import size_files, table_rows
+        from fragment_sizing import size_files
 
         failures = []
         if not hasattr(self, "_matrix_cache"):
@@ -5498,16 +6543,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 "No wells could be sized." +
                 ("\n" + "\n".join(failures) if failures else ""))
             return
-        try:
-            if out.lower().endswith((".html", ".htm")):
-                Path(out).write_text(sizing_html(results), encoding="utf-8")
-            else:
-                write_rows(out, table_rows(results))
-        except Exception as e:                              # noqa: BLE001
-            messagebox.showerror("Fragment sizing",
-                                 f"Could not write file:\n{e}")
-            return
-
+        # The sizing is shown first and saved after, on request: asking for a
+        # file before anything ran meant Cancel there threw the whole run away.
         self._last_sizing = list(results)
         n_peaks = sum(len(res.rows) for res in results)
         n_good = sum(1 for res in results for r in res.rows if r["quality"] >= 50)
@@ -5519,8 +6556,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if len(warned) > 12:
             warned = warned[:12] + [f"… {len(warned) - 12} more"]
         self.status_var.set(
-            f"Sized {n_peaks} peak(s) in {len(results)} well(s) → {out}")
-        messagebox.showinfo(
+            f"Sized {n_peaks} peak(s) in {len(results)} well(s); "
+            "Fragment analysis ▸ Save the last sizing to keep it")
+        save_now = messagebox.askyesno(
             "Fragment sizing",
             f"Sized {n_peaks} peak(s) across {len(results)} well(s) "
             f"({n_good} with quality >= 50).\n" +
@@ -5530,12 +6568,16 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     for f, prof in profiles.items()) +
             f"Dye-overlap correction: {', '.join(mats) or 'none'}.\n"
             "The sizes are now marked on the traces (Fragment analysis ▸ "
-            "Show fragment sizes on traces).\n" +
+            "Show fragment sizes on traces) and listed in Fragment analysis ▸ "
+            "Sized peaks table….\n" +
             (f"{n_warn} warning(s) in well(s) {', '.join(warned)} — their "
-             "rows have ladder_ok = False; open the report or run the "
-             "sizing CLI for details.\n" if n_warn else "") +
+             "rows have ladder_ok = False; the Sized peaks table lists "
+             "them.\n" if n_warn else "") +
             (f"{len(failures)} well(s) skipped.\n" if failures else "") +
-            f"Written to {out}")
+            "\nSave the sizing table (CSV / JSON / HTML report) now?",
+            parent=self)
+        if save_now:
+            self.save_last_sizing()
 
     def _col_to_chan(self, order=None):
         """acgt matrix column -> physical channel index of that trace.
@@ -5613,7 +6655,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 continue
             comment = self._comment_summary(path, doc)
             if not doc.sequence:
-                head = f">{doc.well} ({doc.source}) — use Basecall ▸ Basecall selected"
+                head = f">{doc.well} ({doc.source}) — use Base calling ▸ Base-call selected wells"
                 if comment:
                     head += "\n" + "\n".join(f"; {ln}" for ln in comment.splitlines())
                 self.seq_text.insert(tk.END, head + "\n\n")
@@ -5699,7 +6741,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         inst.configure(state="disabled")
         inst.pack(fill=tk.X, padx=10, pady=(2, 8))
         tk.Label(win, text="Your note for this run:", anchor=tk.W).pack(fill=tk.X, padx=10)
-        box = tk.Text(win, wrap=tk.WORD, undo=True, height=6)
+        box = scrolledtext.ScrolledText(win, wrap=tk.WORD, undo=True, height=6)
         box.insert("1.0", note)
         box.pack(fill=tk.BOTH, expand=True, padx=10, pady=2)
         tk.Label(win, text=f"Kept in the run folder as {self._run_note_file(path).name}; "
@@ -5726,6 +6768,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self._show_sequence()
 
         ttk.Button(bar, text="Save", command=save).pack(side=tk.RIGHT)
+        for k in ("<Control-s>", "<Control-S>"):
+            win.bind(k, lambda e: (save(), "break")[1])
         ttk.Button(bar, text="Discard", command=win.destroy).pack(side=tk.RIGHT, padx=6)
         box.focus_set()
 
@@ -5775,7 +6819,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     add(label, " · ".join(v or "–" for v in vals))
         src = {"run": "chosen for this run (Comments ▸ Dye order of this run…)",
                "file": "declared by the file",
-               "default": "general setting (⚙ Basecall settings…)"}.get(
+               "default": "general setting (⚙ Base-call settings…)"}.get(
                    getattr(doc, "dye_order_source", "default"), "")
         add("Dye order (channels)", f"{self._doc_order(doc)}  — {src}")
         # Run voltage / time / temperature / PMT come out of the .rsd itself;
@@ -6022,14 +7066,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 dye = dyes.get(ci) or ""
                 cb.config(text=f"Ch{ci} {dye}".strip(),
                           fg=_dye_color(dye) if dye else "#000000")
-                if j >= self._extra_shown:
-                    anchor = getattr(self, "_cur_btn", None)
-                    if anchor is not None:
-                        cb.pack(side=tk.LEFT, padx=2, before=anchor)
-                    else:
-                        cb.pack(side=tk.LEFT, padx=2)
-            elif j < self._extra_shown:
-                cb.pack_forget()
+                cb._wrap_hidden = False
+            else:
+                cb._wrap_hidden = True
+        if want != self._extra_shown:
+            reflow = getattr(self._chan_bar, "_wrap_reflow", None)
+            if reflow is not None:
+                reflow()
         self._extra_shown = want
 
     def _refresh_channel_buttons(self):
@@ -6359,6 +7402,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
                              "bg_photo": bool(self.bg_photo.get()),
                              "baseline_correct": bool(self.baseline_corr.get()),
                              "baseline_window": int(self._baseline_window()),
+                             "smooth": bool(self.smooth_on.get()),
+                             "smooth_method": self.smooth_method.get(),
+                             "smooth_window": int(self.smooth_window.get()),
                              "n_graphs": int(self._graph_count())}
             mark_library.save_prefs(prefs)
         except Exception:                                  # noqa: BLE001
@@ -6420,6 +7466,54 @@ class LimoncelloAnalyzerApp(tk.Tk):
         except Exception:                                  # noqa: BLE001
             pass
 
+    def _smooth_menu(self, parent):
+        """Method (radio) and window (radio) of the display smoothing;
+        picking either turns smoothing on."""
+        from analyzer_core import SMOOTH_METHODS, SMOOTH_WINDOWS
+        m = tk.Menu(parent, tearoff=0)
+        for name, what in SMOOTH_METHODS.items():
+            m.add_radiobutton(label=f"{name}  -  {what}", variable=self.smooth_method,
+                              value=name, command=lambda: self._smooth_changed(turn_on=True))
+        m.add_separator()
+        sub = tk.Menu(m, tearoff=0)
+        for w in SMOOTH_WINDOWS:
+            sub.add_radiobutton(label=f"{w} scans", variable=self.smooth_window, value=w,
+                                command=lambda: self._smooth_changed(turn_on=True))
+        m.add_cascade(label="Window", menu=sub)
+        m.add_separator()
+        m.add_checkbutton(label="Smoothing on", variable=self.smooth_on,
+                          command=self._smooth_changed)
+        return m
+
+    def _smooth_text(self) -> str:
+        if not self.smooth_on.get():
+            return "Smooth the shown traces (off). ▾ picks the method and window."
+        return (f"Smoothing on: {self.smooth_method.get()}, {self.smooth_window.get()} scans. "
+                "Only the picture and drag areas; base calls and genotypes use the raw trace.")
+
+    def _smooth_changed(self, turn_on=False):
+        """Smoothing on/off or a new method/window: like the baseline, the
+        traces are redrawn and the drags measured again on what is shown."""
+        if turn_on:
+            self.smooth_on.set(True)
+        self._bc_cache.clear()
+        self._save_view_prefs()
+        n = 0
+        for pk in list(getattr(self, "_area_pickers", {}).values()):
+            try:
+                n += pk.remeasure()
+            except Exception:                              # noqa: BLE001
+                pass
+        self.status_var.set(
+            (f"Smoothing on: {self.smooth_method.get()}, {self.smooth_window.get()} scans"
+             if self.smooth_on.get() else "Smoothing off")
+            + (f"; {n} drag(s) measured again" if n else ""))
+        self.redraw()
+        try:
+            self._sync_pick_table()
+        except Exception:                                  # noqa: BLE001
+            pass
+
     def _ask_baseline_window(self):
         from tkinter import simpledialog
         v = simpledialog.askinteger(
@@ -6434,15 +7528,24 @@ class LimoncelloAnalyzerApp(tk.Tk):
     def _drag_trace(self, doc):
         """(channels, label) a drag measures: the loaded channels, baseline
         corrected exactly as displayed when that is on."""
-        if not self.baseline_corr.get():
+        bl, sm = bool(self.baseline_corr.get()), bool(self.smooth_on.get())
+        if not bl and not sm:
             return doc.acgt, "none"
-        from analyzer_core import baseline_correct
+        from analyzer_core import baseline_correct, smooth_display
         w = self._baseline_window()
-        key = (id(doc), w)
+        how = (self.smooth_method.get(), int(self.smooth_window.get())) if sm else None
+        key = (id(doc), w if bl else None, how)
         y = self._bc_cache.get(key)
         if y is None:
-            y = self._bc_cache[key] = baseline_correct(np.asarray(doc.acgt, float), w)
-        return y, f"window {w}"
+            y = np.asarray(doc.acgt, float)
+            if how:
+                y = smooth_display(y, *how)
+            if bl:
+                y = baseline_correct(y, w)
+            self._bc_cache[key] = y
+        label = "; ".join(([f"window {w}"] if bl else [])
+                          + ([f"smoothed {how[0]} {how[1]}"] if how else []))
+        return y, label
 
     def _view_option_changed(self, redraw=False):
         self._save_view_prefs()
@@ -6549,9 +7652,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         try:
             if self._wrap_active:
-                self.fig.tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.3, w_pad=0.2, pad=0.4)
+                self._tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.3, w_pad=0.2, pad=0.4)
             else:
-                self.fig.tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.25, pad=0.3)
+                self._tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.25, pad=0.3)
             self.canvas.draw_idle()
         except Exception:                                  # noqa: BLE001
             pass
@@ -7150,6 +8253,47 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._below_refresh()
         self._below_follow()
 
+    def _tight_layout(self, **kw):
+        """``fig.tight_layout`` with the answer remembered.
+
+        It costs most of a page change (measured ~60 %), yet for the same
+        graph grid, window size and tick-label widths it always gives the
+        same margins -- so those are stored and applied directly next time.
+        A resize, another graph count or wider tick labels compute anew."""
+        fig = self.fig
+        try:
+            w, h = self.canvas.get_width_height()
+        except Exception:                                  # noqa: BLE001
+            w = h = 0
+        grid, widths = [], []
+        for ax in fig.axes:
+            ss = ax.get_subplotspec()
+            grid.append(ss.get_geometry() if ss is not None else None)
+            for axis in (ax.yaxis,):
+                try:
+                    if not axis.get_visible() or not ax.get_visible():
+                        continue
+                    labels = axis.get_major_formatter().format_ticks(
+                        [t for t in axis.get_majorticklocs()])
+                    widths.append(max((len(x) for x in labels), default=0))
+                except Exception:                          # noqa: BLE001
+                    widths.append(-1)
+        key = (tuple(grid), w, h, tuple(sorted(kw.items())), tuple(widths),
+               bool(getattr(self, "show_current", None) and self.show_current.get()))
+        cache = getattr(self, "_layout_cache", None)
+        if cache is None:
+            cache = self._layout_cache = {}
+        sp = cache.get(key)
+        if sp is not None:
+            fig.subplots_adjust(**sp)
+            return
+        fig.tight_layout(**kw)
+        p = fig.subplotpars
+        if len(cache) > 64:
+            cache.clear()
+        cache[key] = {"left": p.left, "right": p.right, "bottom": p.bottom,
+                      "top": p.top, "hspace": p.hspace, "wspace": p.wspace}
+
     def _redraw_plots(self):
         if self.genotyping_active:
             self._redraw_genotyping()
@@ -7172,8 +8316,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
             if bg is not None:
                 ax.set_position([0, 0, 1, 1])
                 ax.imshow(bg, extent=[0, 1, 0, 1], aspect="auto")
-                ax.text(0.5, 0.96, "Select wells from the list",
-                        ha="center", va="top", fontsize=15, color="#1A1A1A", bbox=box)
+                # the same next-step hint as without the photo, at the top
+                ax.text(0.5, 0.96, self._empty_view_text(),
+                        ha="center", va="top", fontsize=12, color="#1A1A1A",
+                        linespacing=1.5, bbox=box)
             else:
                 ax.text(0.5, 0.5, self._empty_view_text(),
                         ha="center", va="center", fontsize=12, color="#1A1C22",
@@ -7198,7 +8344,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             # wrap rows are slices of one well: nothing to align
             self._axes_keys = [None] * len(self._plot_axes)
             self._data_full = self._full_xlim
-            self.fig.tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.3, w_pad=0.2, pad=0.4)
+            self._tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.3, w_pad=0.2, pad=0.4)
             self._add_volt_label()
             self._apply_zoom()
             self.canvas.draw_idle()
@@ -7319,7 +8465,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._data_full = self._full_xlim
         self._update_ref_full()
         self._refresh_align_titles()
-        self.fig.tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.25, pad=0.3)
+        self._tight_layout(rect=(0.045, 0, 1, 1), h_pad=0.25, pad=0.3)
         self._add_volt_label()
         self._apply_zoom()
         self.canvas.draw_idle()
@@ -7648,10 +8794,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         for c in cols:
             tree.heading(c, text=heads[c])
             tree.column(c, width=widths[c], stretch=(c == "flags"), anchor="w")
-        vs = ttk.Scrollbar(mid, orient=tk.VERTICAL, command=tree.yview)
-        tree.configure(yscrollcommand=vs.set)
-        tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        vs.pack(side=tk.RIGHT, fill=tk.Y)
+        _scrolled(mid, tree)
         bot = ttk.Frame(win, padding=8)
         bot.pack(fill=tk.X)
         status = ttk.Label(bot, text="Choose the plate and press Analyse.")
@@ -7746,9 +8889,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         def save():
             if not state["results"]:
                 return
-            path = filedialog.asksaveasfilename(
-                parent=win, title="Save CTCE table", defaultextension=".csv",
-                filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
+            path = self._ask_save("ctce", "Save CTCE table",
+                                  [("CSV", "*.csv"), ("All files", "*.*")], parent=win)
             if not path:
                 return
             import csv
@@ -7766,6 +8908,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         tree.bind("<Return>", show_well)
         ttk.Button(bot, text="Close", command=win.destroy).pack(side=tk.RIGHT)
         ttk.Button(bot, text="Save table…", command=save).pack(side=tk.RIGHT, padx=4)
+        for k in ("<Control-s>", "<Control-S>"):
+            win.bind(k, lambda e: (save(), "break")[1])
         ttk.Button(bot, text="Show well", command=show_well).pack(side=tk.RIGHT, padx=4)
         ttk.Button(bot, text="Analyse", command=analyse).pack(side=tk.RIGHT, padx=4)
         self._ctce_ui = SimpleNamespace(win=win, analyse=analyse, show_well=show_well, tree=tree,
@@ -7785,15 +8929,20 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if not docs:
             messagebox.showinfo("Export", "Select loaded wells first.")
             return
-        path = filedialog.asksaveasfilename(defaultextension=".fasta", filetypes=[("FASTA", "*.fasta")])
+        path = self._ask_save("sequence", "Export sequence (FASTA)",
+                              [("FASTA", "*.fasta")], ext=".fasta")
         if not path:
             return
         lines = []
         for doc in docs:
             if doc.sequence:
                 lines.append(f">{doc.well} len={len(doc.sequence)} [{doc.source}]\n{doc.sequence}")
-        Path(path).write_text("\n".join(lines) + "\n")
-        self.status_var.set(f"Wrote {path}")
+        try:
+            Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        except OSError as e:
+            messagebox.showerror("Export sequence", f"Could not write file:\n{e}", parent=self)
+            return
+        self.status_var.set(f"Wrote {len(lines)} sequence(s) to {path}")
 
     def export_peaks(self):
         """Export basecalled peaks to CSV: well, base, scan position, quality."""
@@ -7802,19 +8951,24 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if not docs:
             messagebox.showinfo("Export", "Select loaded wells first.")
             return
-        path = filedialog.asksaveasfilename(
-            defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+        path = self._ask_save("basecall_peaks", "Export base-call peaks",
+                              [("CSV", "*.csv")])
         if not path:
             return
-        with open(path, "w", newline="") as fh:
-            w = csv.writer(fh)
-            w.writerow(["well", "index", "base", "scan", "quality", "source"])
-            for doc in docs:
-                if not doc.sequence:
-                    continue
-                for i, (b, pos, q) in enumerate(zip(
-                        doc.sequence, doc.peak_positions, doc.qualities or [])):
-                    w.writerow([doc.well, i, b, int(pos), float(q), doc.source])
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+                w = csv.writer(fh)
+                w.writerow(["well", "index", "base", "scan", "quality", "source"])
+                for doc in docs:
+                    if not doc.sequence:
+                        continue
+                    for i, (b, pos, q) in enumerate(zip(
+                            doc.sequence, doc.peak_positions, doc.qualities or [])):
+                        w.writerow([doc.well, i, b, int(pos), float(q), doc.source])
+        except OSError as e:
+            messagebox.showerror("Export base-call peaks", f"Could not write file:\n{e}",
+                                 parent=self)
+            return
         self.status_var.set(f"Wrote {path}")
 
     def export_text(self):
@@ -7824,11 +8978,22 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if not docs:
             messagebox.showinfo("Export", "Select loaded wells first.")
             return
-        path = filedialog.asksaveasfilename(
-            defaultextension=".txt", filetypes=[("Text", "*.txt")])
+        path = self._ask_save("trace_text", "Export trace text",
+                              [("Text", "*.txt")], ext=".txt")
         if not path:
             return
-        with open(path, "w", newline="") as fh:
+        try:
+            self._write_trace_text(path, docs)
+        except OSError as e:
+            messagebox.showerror("Export trace text", f"Could not write file:\n{e}", parent=self)
+            return
+        self.status_var.set(f"Wrote {path} ({len(docs)} well(s))")
+
+    @staticmethod
+    def _write_trace_text(path, docs):
+        """Every channel the file has (a fifth dye such as LIZ included)."""
+        import csv
+        with open(path, "w", newline="", encoding="utf-8") as fh:
             for doc in docs:
                 fh.write(f"# WELL {doc.well}  SOURCE {doc.source}  {doc.meta}\n")
                 fh.write("# Instrument parameters: source file "
@@ -7839,26 +9004,26 @@ class LimoncelloAnalyzerApp(tk.Tk):
                              f"end scan "
                              f"{doc.peak_positions[-1] if doc.peak_positions else '-'}\n")
                 w = csv.writer(fh, delimiter="\t", lineterminator="\n")
-                hdr = ["scan"] + [f"{b}(V)" for b in CHANNEL_ORDER]
+                n_ch = int(doc.acgt.shape[1]) if getattr(doc.acgt, "ndim", 1) == 2 else 4
+                names = [f"{b}(V)" for b in CHANNEL_ORDER][:n_ch] + [
+                    f"Ch{ci + 1}(V)" for ci in range(len(CHANNEL_ORDER), n_ch)]
+                hdr = ["scan"] + names
                 if doc.current_ua is not None:
                     hdr.append("current(uA)")
                 w.writerow(hdr)
                 c = doc.current_ua
                 for s in range(doc.n_scans):
-                    row = [s] + [f"{doc.acgt[s, ci]:.4g}" for ci in range(4)]
+                    row = [s] + [f"{doc.acgt[s, ci]:.4g}" for ci in range(n_ch)]
                     if c is not None:
                         row.append(f"{c[s]:.4g}")
                     w.writerow(row)
                 fh.write("\n")
-        self.status_var.set(f"Wrote {path} ({len(docs)} well(s))")
 
     def save_figure(self):
         """Save the current plot area as an image (replaces the old toolbar)."""
-        path = filedialog.asksaveasfilename(
-            title="Save graph image",
-            defaultextension=".png",
-            filetypes=[("PNG image", "*.png"), ("PDF", "*.pdf"),
-                       ("SVG", "*.svg"), ("All files", "*.*")])
+        path = self._ask_save("graph", "Save graph image",
+                              [("PNG image", "*.png"), ("PDF", "*.pdf"),
+                               ("SVG", "*.svg"), ("All files", "*.*")], ext=".png")
         if not path:
             return
         try:
@@ -7869,14 +9034,20 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.status_var.set(f"Saved graph image: {path}")
 
     def save_settings(self):
-        path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("JSON", "*.json")])
+        path = self._ask_save("settings", "Save base-calling settings",
+                              [("JSON", "*.json")], ext=".json",
+                              name=f"limoncello_settings_{datetime.now():%Y%m%d}")
         if not path:
             return
         s = self._settings_from_ui()
-        Path(path).write_text(json.dumps(s.__dict__, indent=2))
+        try:
+            Path(path).write_text(json.dumps(s.__dict__, indent=2), encoding="utf-8")
+        except OSError as e:
+            messagebox.showerror("Save settings", f"Could not write file:\n{e}", parent=self)
 
     def load_settings(self):
-        path = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
+        path = filedialog.askopenfilename(parent=self, title="Load base-calling settings",
+                                          filetypes=[("JSON", "*.json")])
         if not path:
             return
         data = json.loads(Path(path).read_text())
@@ -7923,10 +9094,12 @@ class LimoncelloAnalyzerApp(tk.Tk):
 
         body = ttk.Panedwindow(win, orient=tk.HORIZONTAL)
         body.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
-        toc = tk.Listbox(body, width=30, activestyle="none", exportselection=False,
+        tocf = ttk.Frame(body)
+        toc = tk.Listbox(tocf, width=30, activestyle="none", exportselection=False,
                          font=("DejaVu Sans", 10), bg="#F4F6F9",
                          highlightthickness=0, borderwidth=0)
-        body.add(toc, weight=0)
+        _scrolled(tocf, toc, x=False)
+        body.add(tocf, weight=0)
         box = scrolledtext.ScrolledText(body, wrap=tk.WORD, padx=16, pady=10,
                                         font=("DejaVu Sans", 10), bg="#FBFBF4",
                                         spacing1=1, spacing3=2)
@@ -8022,6 +9195,64 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                            found=found, search=search, go=go,
                                            starts=starts)
 
+    def qc_report(self):
+        """Base calling ▸ QC report of selected wells…: read length, mean
+        quality and pass/fail per well (``scorer.well_qc``, as
+        ``scorer.py qc --report``), saved as an HTML report (opened in the
+        browser) or a CSV / JSON table.  Wells not yet called are called
+        with the current settings first."""
+        import scorer
+        paths = list(self.selected or [])
+        if not paths:
+            messagebox.showinfo("QC report", "Select the wells first.", parent=self)
+            return
+        settings = self._settings_from_ui()
+        rows, failed = [], []
+        for i, p in enumerate(paths, start=1):
+            self.status_var.set(f"QC report: {i}/{len(paths)} {Path(p).stem}…")
+            self.update_idletasks()
+            try:
+                rows.append(scorer.well_qc(self._ensure_doc(Path(p)), settings))
+            except Exception as e:                         # noqa: BLE001
+                failed.append(f"{Path(p).name}: {e}")
+        self.status_var.set("")
+        if not rows:
+            messagebox.showerror("QC report", "No well could be read.\n" + "\n".join(failed[:12]),
+                                 parent=self)
+            return
+        path = self._ask_save("qc_report", "Save QC report",
+                              [("HTML report", "*.html"), ("CSV", "*.csv"), ("JSON", "*.json")],
+                              ext=".html")
+        if not path:
+            return
+        try:
+            if path.lower().endswith((".html", ".htm")):
+                Path(path).write_text(scorer.html_report(qc_rows=rows), encoding="utf-8")
+                import webbrowser
+                webbrowser.open(Path(path).resolve().as_uri())
+            else:
+                scorer.write_rows(path, rows)
+        except Exception as e:                             # noqa: BLE001
+            messagebox.showerror("QC report", f"Could not write file:\n{e}", parent=self)
+            return
+        passed = sum(1 for r in rows if r.get("pass"))
+        self.status_var.set(f"QC report: {passed} of {len(rows)} well(s) pass → {path}"
+                            + (f"; {len(failed)} could not be read" if failed else ""))
+
+    @staticmethod
+    def _environment_text():
+        """What ``scorer.py check`` prints: which parts are installed."""
+        import contextlib
+        import io
+        buf = io.StringIO()
+        try:
+            from analyzer_core import environment_report
+            with contextlib.redirect_stdout(buf):
+                environment_report()
+        except Exception as e:                             # noqa: BLE001
+            return f"(could not check: {e})"
+        return buf.getvalue().strip()
+
     def show_about(self):
         messagebox.showinfo(
             "About",
@@ -8030,12 +9261,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
             "Formats: .rsd, .scf, ABI .ab1, text/CSV traces\n"
             "Current trace: µA (RSD raw ÷10); fluorescence in Volts.\n"
             "Base callers: Accuracy, Length, Length (gentler sharpening) and\n"
-            "            Quick look -- see Base calling > Basecall settings.\n"
+            "            Quick look -- see Base calling > Base-call settings.\n"
             "Multi-folder load, multi-graph, auto-tour, well sort/filter.\n"
             "ESD-style processed view under Base calling; manual peak picking\n"
-            "genotyping (click peaks, +A tagging, sizes via internal standard,\n"
-            "Excel/CSV/JSON export) under Genotyping.\n"
-            "Uses our own tuned spacing tracker.",
+            "(click peaks, +A tagging, sizes via internal standard) under\n"
+            "Manual genotyping; whole-plate calls (Genotype plate, Ctrl+G)\n"
+            "under Auto genotyping; fragment sizing under Fragment analysis.\n"
+            "Uses our own tuned spacing tracker.\n\n" + self._environment_text(),
         )
 
 

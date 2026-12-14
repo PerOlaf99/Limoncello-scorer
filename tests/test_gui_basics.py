@@ -60,7 +60,7 @@ def test_menus_list_their_shortcuts(app):
               for i in range(file_m.index("end") + 1)
               if file_m.type(i) == "command"}
     assert accels["Add data folder…"] == "Ctrl+O"
-    assert accels["Exit"] == "Ctrl+Q"
+    assert accels["Quit"] == "Ctrl+Q"
     win = app.show_shortcuts()
     assert len(win.winfo_children()[0].get_children()) == len(app.SHORTCUTS)
     win.destroy()

@@ -62,6 +62,13 @@ class StubApp:
         self.status_var = _Var("")
         self.show_sizes = _Var(False)
         self._sizing = {}
+        self._last_sizing = None
+        self.files = []
+
+    # the real save path: sizing runs first, then offers to save
+    save_last_sizing = sa.LimoncelloAnalyzerApp.save_last_sizing
+    _ask_save = sa.LimoncelloAnalyzerApp._ask_save
+    _save_run_name = sa.LimoncelloAnalyzerApp._save_run_name
 
     def update_idletasks(self):
         pass
@@ -114,6 +121,9 @@ def _patch_dialogs(monkeypatch, *, ladder="genescan500_rox",
                         lambda *a, **k: "" if file_cancel else out)
     monkeypatch.setattr(sa.messagebox, "showinfo",
                         lambda *a, **k: calls["info"].append(a))
+    # the summary at the end asks "save now?"; yes, as an operator would
+    monkeypatch.setattr(sa.messagebox, "askyesno",
+                        lambda *a, **k: calls["info"].append(a) or True)
     monkeypatch.setattr(sa.messagebox, "showerror",
                         lambda *a, **k: calls["error"].append(a))
     return calls
@@ -141,10 +151,13 @@ def test_cancelling_the_ladder_prompt_writes_nothing(monkeypatch, stub_app, tmp_
 
 
 def test_cancelling_the_save_dialog_writes_nothing(monkeypatch, stub_app, tmp_path):
+    """Cancel in the save dialog no longer throws the sizing away: the wells
+    are sized and kept (Save the last sizing), only no file is written."""
     out = str(tmp_path / "sizes.csv")
     _patch_dialogs(monkeypatch, out=out, file_cancel=True)
     sa.LimoncelloAnalyzerApp.size_selected_fragments(stub_app)
     assert not Path(out).exists()
+    assert stub_app._last_sizing and stub_app.show_sizes.get()
 
 
 def test_writes_an_html_report_when_asked(monkeypatch, stub_app, tmp_path):

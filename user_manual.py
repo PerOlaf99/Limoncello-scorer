@@ -42,19 +42,19 @@ Fluorescence is shown in volts (V); the instrument current in µA.
 New here? Open a folder (File ▸ Add data folder…), click a well in the Samples list, and roll the mouse wheel over the graph to zoom."""),
 
     ("Quick start: viewing traces", """\
-1. File ▸ Add data folder… and choose a run folder — or a parent folder holding a whole project. Its runs appear under Data folders; double-click a run (or select several and press Enter / ▼ List files) to list its files under Samples / files.
+1. File ▸ Add data folder… and choose a run folder — or a parent folder holding a whole project. Its runs appear under Data folders; double-click a run (or select several and press Enter / ▼ List files) to list its files under Samples / files. The folder window opens beside the main window, which keeps working while it is open; pressing Ctrl+O again does not open a second one, and Quit closes it too.
 2. Click a well. Ctrl-click or Shift-click to select several, then set **Graphs** in the view bar to how many to stack (1–12).
 3. Zoom with the mouse wheel on the graph; drag to zoom to a range; double-click to reset. (All gestures: Moving around the graphs.)
 4. Page through the plate with ↓ / ↑ (or ← / →, PgDn / PgUp). The view bar shows which wells are on screen, e.g. “A01–A04 · 4 of 96 files”.
 5. To compare two runs of the same plate: tick **Overlay runs**. Each graph then shows one well with every run of it on top — Run01 solid, Run02 dashed, Run03 dotted.
-6. **▦ Plate** (or View ▸ Plate map…) shows the run as a 96-well plate coloured by genotype call; click a well, a row letter or a column number to show those wells."""),
+6. **▦ Plate map** (or View ▸ Plate map, Ctrl+P) opens the plate map in the left panel: the run as a 96-well plate coloured by genotype; click a well, a row letter or a column number to show those wells."""),
 
     ("Quick start: base calling", """\
 1. Load the sequencing run and select the wells.
 2. Base calling ▸ Base-call selected wells (or Base-call all wells in the list). The default caller, Accuracy, suits MegaBACE 1000 runs.
 3. The letters appear on the peaks (View ▸ Base-caller trace (its peaks and letters)) and the sequence in the table under the graphs — use **Show sequence** there if the genotyping table is showing.
 4. File ▸ Export sequence (FASTA)… writes the reads for BLAST.
-• Dye order: sequencing runs declare it in their own files, and that is used automatically (Comments ▸ Run info… shows it). For a run that declares none, the general setting applies (⚙ Basecall settings… → Dye / channel → Base order (instrument); DYEnamic runs are TGCA, ET-primer runs ACTG); Comments ▸ Dye order of this run… overrides it for one run.
+• Dye order: sequencing runs declare it in their own files, and that is used automatically (Comments ▸ Run info… shows it). For a run that declares none, the general setting applies (⚙ Base-call settings… → Dye / channel → Base order (instrument); DYEnamic runs are TGCA, ET-primer runs ACTG); Comments ▸ Dye order of this run… overrides it for one run.
 • Called a fragment run by mistake? Base calling ▸ Remove base calls removes the letters; the data files are never changed."""),
 
     ("Quick start: genotyping (CTC-CE)", """\
@@ -63,9 +63,13 @@ Every CTC-CE well carries an internal standard: four peaks of ONE fragment — t
 Automatic, for a whole plate:
 1. Check Auto genotyping ▸ Channel roles (standard / sample)… — which channel carries the standard and which the sample (the T9 kit: Ch3 standard, Ch2 sample).
 2. Mark the standard by hand in **3–5 wells spread across the plate** (different columns; the standard's spacing drifts across a plate): Manual genotyping ▸ Manual peak picking…, click the four standard peaks in each, then Manual genotyping ▸ Mark peaks as standard….
-3. Auto genotyping ▸ Semi automatic standard… learns the plate's standard from your marks and places it in the other wells.
+3. Auto genotyping ▸ Semi-automatic standard… learns the plate's standard from your marks and places it in the other wells.
 4. Auto genotyping ▸ Auto-genotype sample window… calls every well. Results go to the table under the graphs, with a reason for every no-call.
-5. Double-click a call to correct it. Auto genotyping ▸ Save auto-genotype table… saves the table; calls and corrections are also kept in the library/ folder.
+5. Double-click a call or genotype to correct it. Auto genotyping ▸ Save genotyping table… (Ctrl+S) saves the table; calls and corrections are also kept in the library/ folder.
+
+With a template assay (REV3L #668 / #672) or the plate's own vote, no marks are needed:
+1. Auto genotyping ▸ Genotype plate (SNP engine)… (Ctrl+G): pick the runs, the assay and, if needed, the channels.
+2. The table gets a genotype column in allele numbers (1, 2, 1/2, and alleles past 2 such as 2/4); the plate map, the plate overlay and Save show the same answer.
 
 By hand: Manual genotyping ▸ Manual peak picking…, click each peak, then Manual genotyping ▸ Save peaks table…. Manual genotyping ▸ Peak area by drag… lets you draw the baseline yourself."""),
 
@@ -80,7 +84,7 @@ Do NOT size CTC-CE runs this way: their internal standard is four conformers of 
 
     ("Data folders and the samples list", """\
 Data folders (top left)
-• Every run found under an added folder is listed here, but its files are not in the Samples list until you open the run: double-click it, or Ctrl/Shift-click several and press Enter or ▼ List files. Opened runs are ticked (✓) and shaded; double-click one again to take its files out.
+• Every run found under an added folder is listed here, but its files are not in the Samples list until you open the run: double-click it, or Ctrl/Shift-click several and press Enter or ▼ List files. Opened runs are ticked (✓) and each gets its own pale colour, and its files in the Samples list get the same colour, so you can see which run a file is from (the text colour still shows the file type). Double-click a run again to take its files out.
 • Work on a large project a few runs at a time: open Run01 and Run02, do the work, then the broom (Clear list) and open the next pair.
 • – Remove run takes the selected runs out of Data folders; File ▸ Clear folders… empties both lists (it asks first).
 
@@ -95,7 +99,7 @@ Samples / files
   Run, then file        run by run
 ```
 • **Jump/well** filters the list by well, file or run name as you type.
-• – Hide file(s) or the Delete key hides the selected files from the list.
+• Hide selected (or the Delete key) hides the selected files from the list; Show hidden brings them back (the count is shown beside Samples / files).
 • ▶ Tour (top bar, next to Align) starts the auto-tour, which pages through the list every so many seconds (the box beside it); the button turns into ■ Stop while it runs, and Space starts and stops it too. View ▸ Tour interval sets common speeds.
 • Rest the pointer on any button for a moment to see what it does."""),
 
@@ -118,6 +122,7 @@ The view bar
 • **Y scale**: **Shared** — one height scale for all graphs, to compare wells. **Each graph** — every graph scaled to its own peaks, so a weak well is not flattened by a strong one.
 • **Fit Y to view** — the height follows the scans on screen, so zooming into a region also scales up to its peaks.
 • **Baseline** — baseline correction on/off: the slow background (broader than the window, View → Baseline window…, 101 scans by default) is taken off every trace shown. A peak-area drag then measures the corrected trace too, and drags already made are measured again; the saved areas say which (baseline_correction column). The background depends only on the window, not on where a drag starts or stops — a more objective area.
+• **Smooth ▾** — smoothing of the traces shown, before the baseline is taken off. The tick turns it on; ▾ (or View → Smoothing method) picks the method — Savitzky-Golay (keeps peak heights and widths; the default), Moving average, Gaussian or Median (removes spikes) — and the window, 3–31 scans (7 by default). Picking a method or window turns smoothing on. Drags measure the smoothed trace and are measured again; base calling and genotyping always read the unsmoothed trace. Remembered between sessions.
 • **Overlay runs** — one graph per well with every run of that plate on top (Run01 solid, Run02 dashed, Run03 dotted, Run04 dash-dot). Runs of one plate are folders whose names differ only by a trailing RunNN. ↓ / ↑ then page whole wells.
 • **▦ Plate** — the plate map (see View menu).
 • **⟲ Reset view** — back to the whole trace.
@@ -164,9 +169,9 @@ On/off
 • View ▸ Y scale, View ▸ Fit Y to view, View ▸ Overlay runs of the same well, View ▸ Always show table under graphs — as in the view bar.
 
 Plate map
-• View ▸ Plate map… (or ▦ Plate in the view bar) draws one run as a plate — 96 wells, or 384 when the run has wells beyond H or 12 — each coloured by its genotype call: hom-1 blue “1”, hom-2 orange “2”, het green “H”, no-call grey “–”, white = not scored yet, light grey = no file. Wells on screen have a red outline.
+• View ▸ Plate map (Ctrl+P, or ▦ Plate map in the channel bar) opens the plate map in the left panel, between Data folders and Samples; it stays open after a restart until you close it. It draws one run as a plate — 96 wells, or 384 when the run has wells beyond H or 12 — each coloured by its genotype: 1 blue, 2 orange, 1/2 green, a new allele purple with its genotype (“2/4”), no-call grey “–”, white = not scored yet, light grey = no file. Wells on screen have a red outline; a black corner marks a well you corrected, a red dot a flagged well.
 • Click a well to show it; Ctrl-click adds or removes one; click a row letter or a column number to show that whole row or column (Graphs is raised to fit). With Overlay runs on, a click shows that well in every run of the plate.
-• It stays open beside the main window and follows what is on screen and every new call.
+• It follows the run on screen and every new call; the box at its top picks another run.
 
 Channels and colours
 • The channel bar ticks Ch1–Ch4 in the run's physical order, each labelled with the base it carries in the run on screen (runs can differ — see Base calling menu). Hiding a channel hides it everywhere, including from picking and area measurement.
@@ -187,14 +192,15 @@ Paging
     ("Base calling menu", """\
 • Base calling ▸ Base-call selected wells — calls the wells on screen.
 • Base calling ▸ Base-call all wells in the list — calls every listed file (asks first above 96).
-• Base calling ▸ ⚙ Basecall settings… — the caller and its tuning; **Apply + redraw** re-runs the shown wells, **Base-call selected wells with these** calls with the new settings.
+• Base calling ▸ ⚙ Base-call settings… — the caller and its tuning; **Apply + redraw** re-runs the shown wells, **Base-call selected wells with these** calls with the new settings.
 
 Dye order — which base each channel carries — is decided per run:
 1. an order chosen for that run (Comments ▸ Dye order of this run…);
 2. otherwise the order the run's files declare (sequencing .rsd files do; genotyping runs leave it out);
-3. otherwise the general setting: ⚙ Basecall settings… → Dye / channel → Base order (instrument). MegaBACE default ACTG; DYEnamic runs TGCA.
+3. otherwise the general setting: ⚙ Base-call settings… → Dye / channel → Base order (instrument). MegaBACE default ACTG; DYEnamic runs TGCA.
 Comments ▸ Run info… says which of the three applies to the well on screen.
 • Base calling ▸ Sequencing trace (ESD peaks) / Base calling ▸ Processed traces (colour-separated) — the two plot styles, so a call and its picture sit together.
+• Base calling ▸ QC report of selected wells… — read length, mean quality and pass / fail per well, as an HTML report (opens in the browser) or a CSV / JSON table; wells not yet called are called first.
 • Base calling ▸ Remove base calls — removes letters, peak marks and the quality line (e.g. after calling fragment data by mistake). Data files are never changed.
 
 Callers
@@ -218,11 +224,11 @@ Two click modes share the main window — the same graphs, zoom, channels and pa
 • Manual genotyping ▸ Manual peak picking… — click a peak (or beside it): it is found, shaded and logged with scan, channel, height and area. Hovering shows a crosshair and a readout of the nearest peak.
 • Manual genotyping ▸ Peak area by drag… — hold the left button and drag between two points: the straight line between them is the baseline and the area above it is measured, exactly as drawn. For crowded or odd-shaped peaks. The channel measured is the one with the largest area in the span among the channels switched on — untick the standard's channel to measure only the sample.
 • Manual genotyping ▸ Mark peaks as standard… — marks the internal standard in every well you picked peaks in: the earlier two picked peaks become HOM1/HOM2, the later two HET1/HET2. An optional fragment length (bp) can be entered. Marks are saved to library/ and seed auto-genotyping.
-• Manual genotyping ▸ Mark IS in all shown wells (also the button in the picking banner) — places the standard in every well on screen from the shape learned by Semi automatic standard…; wells with picks but no mark are marked from their picks. Automatic marks are labelled as such in the table.
-• Manual genotyping ▸ Marked IS wells… — lists the wells that carry a mark, i.e. what the plate will be fitted to.
+• Manual genotyping ▸ Mark standard in shown wells (also the button in the picking banner) — places the standard in every well on screen from the shape learned by Semi-automatic standard…; wells with picks but no mark are marked from their picks. Automatic marks are labelled as such in the table.
+• Manual genotyping ▸ Show marked standard wells… — lists the wells that carry a mark, i.e. what the plate will be fitted to.
 • Manual genotyping ▸ Undo last pick / measurement (Ctrl+Z) and Manual genotyping ▸ Clear picks / measurements in all wells… (it asks first; the picking bar's Clear shown wells clears only the wells on screen). To remove one particular peak: hold R and click it (if it was a standard band it is dropped from the standard too). Right-click does NOT remove — it resets the zoom.
 • Manual genotyping ▸ Tag duplex species for MF… — tags the last-picked position's peaks HOM1/HOM2/HET1/HET2 so the MF column can be filled in (below).
-• Manual genotyping ▸ Save peaks table… — CSV (Excel-ready), .xlsx or JSON; rows grouped by sample and ordered by scan.
+• Manual genotyping ▸ Save peaks table… — CSV (Excel-ready), .xlsx or JSON; rows grouped by sample and ordered by scan, each with the call the picks add up to (call, confidence, minor fraction — the same rules as scorer.py peaks). Choose HTML report for one genotype per well. The pick table shows the call live in its last column.
 • Manual genotyping ▸ Page forward / Manual genotyping ▸ Page backward — page by the Graphs count (same as ↓ / ↑). The table keeps every well you visited, so a whole run is saved in one go.
 • Manual genotyping ▸ Picking options… ▸ Add +A (A-addition) peak (off by default) tags the Taq A-addition trailing a main peak; leave it off when two alleles sit close together. Manual genotyping ▸ Picking options… ▸ Mark start/end from the 2nd derivative (off by default) marks where each peak lifts off and returns. Manual genotyping ▸ Picking options… ▸ Pick on any channel (auto), or Lock picks to Ch1–Ch4 to pick only on one channel.
 
@@ -240,13 +246,15 @@ Areas and fractions
   A_WT and A_MUT are the homoduplex areas, A_HET both heteroduplexes together. A clean heterozygote reads MF 0.5; below about 5 % the mutant appears only in A_HET. Peak count decides the split: 4 = 2 homo + 2 hetero, 3 = 1 + 2, 2 = 2 + 0."""),
 
     ("Auto genotyping menu", """\
-• Auto genotyping ▸ Semi automatic standard… — learns this plate's internal standard from your marked wells (at least 2; 3–5 spread across the columns is better) and places it in the others. Each placement is reported with how it was found, so position-only finds can be checked.
+• Auto genotyping ▸ Semi-automatic standard… — learns this plate's internal standard from your marked wells (at least 2; 3–5 spread across the columns is better) and places it in the others. Each placement is reported with how it was found, so position-only finds can be checked.
 • Auto genotyping ▸ Use a saved standard… — gives this plate a standard learned on an earlier plate of the same assay, so it needs no marks of its own. A plate that has marks still fits those first.
 • Auto genotyping ▸ Forget learned standard… — asks, then drops the learned or borrowed standard.
-• Auto genotyping ▸ Auto-genotype sample window… — calls every well in the list (only your selection, if you made one). The table under the graphs shows well, call, fraction, the four duplex areas and their significance, flags and, for a no-call, the reason. Double-click a call or its IS peaks to correct them; corrections are saved.
+• Auto genotyping ▸ Genotype plate (SNP engine)… (Ctrl+G) — genotypes whole runs with the SNP engine: the standard found by the plate's own agreement (“plate vote”) or placed from a template (REV3L_668, REV3L_672…), which also names alleles past 2 (“2/4”). The results fill the same table, plate map, overlay and Save. Running it again keeps your corrections.
+• Auto genotyping ▸ Auto-genotype sample window… — calls every well in the list (only your selection, if you made one). The table under the graphs shows well, call, fraction, the four duplex areas and their significance, flags and, for a no-call, the reason. Double-click a call, genotype or its IS peaks to correct them. Type any genotype (2/4, 4, 1/2…) or pick a call, with an optional note. Corrections are saved, shown in yellow, keep what the engine said, and are listed with their time in the edit window; Revert to engine undoes one. Running the engine again keeps your corrections.
 • Auto genotyping ▸ Channel roles (standard / sample)… — which channel holds the standard and which the sample. A wrong pair does not fail loudly — it scores the sample as the standard — so both on one channel is refused.
 • Auto genotyping ▸ Minimum minor allele for a het… — the smallest minor-allele fraction counted as a heterozygote (0 = the engine's own rule). A smaller second band is reported but not called het. Remembered with the plate.
-• Auto genotyping ▸ Save auto-genotype table… — CSV / .xlsx / JSON.
+• Auto genotyping ▸ Save genotyping table… (Ctrl+S) — everything the table shows, as CSV / .xlsx / JSON, with the genotype, the engine's answer for corrected wells and the edit history.
+• Auto genotyping ▸ Library contents… — which runs in the library/ folder have standard marks and calls.
 • Auto genotyping ▸ Export library for ML… — every stored call and correction as training rows (see MARK_LIBRARY.md).
 • Auto genotyping ▸ CTCE analysis… — cycling temperature CE (see the section CTCE analysis).
 Marks, calls and learned standards are kept in the library/ folder beside the program, so a restart does not lose a marked plate."""),
@@ -306,7 +314,7 @@ Auto genotyping ▸ CTCE analysis… finds the peaks of interest of a plate and 
 
     ("Fragment-length sizing", """\
 Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp against a ladder run in its own channel, as Genetic Profiler does. It is a different analysis from peak picking and CTC-CE genotyping.
-• Dye overlap: every dye also shows up in its neighbours' channels (on MegaBACE plates HEX reads at 56–109 % in the NED channel), which leaves pull-up copies of strong peaks. Sizing removes it first with a spectral overlap matrix — the run's own Genetic Profiler calibration (xtm/xtalk.tdb) or one measured from the plate's single-dye matrix-standard wells, found automatically. Choose with Fragment analysis ▸ Dye-overlap correction; Fragment analysis ▸ Dye-overlap matrix of this run… shows the matrix, where it came from and the dye on each channel.
+• Dye overlap: every dye also shows up in its neighbours' channels (on MegaBACE plates HEX reads at 56–109 % in the NED channel), which leaves pull-up copies of strong peaks. Sizing removes it first with a spectral overlap matrix — the run's own Genetic Profiler calibration (xtm/xtalk.tdb) or one measured from the plate's single-dye matrix-standard wells, found automatically. Choose with Fragment analysis ▸ Dye-overlap correction; Fragment analysis ▸ Dye-overlap matrix of this run… shows the matrix, where it came from, the dye on each channel, and how well it works: the crosstalk left on the run's clean single-dye peaks with and without it.
 • Every channel is baseline-corrected before peaks are found; a peak must stand 50 units above the baseline. Peaks below half the smallest ladder band (the primer/dye blob) are left out.
 • Each sized peak gets a quality score 0–100 from the ladder fit, signal/noise, peak shape, dye pull-up, position inside the ladder and clipping; the flags column says which lowered it.
 • Fragment analysis ▸ Show fragment sizes on traces labels each ladder band with its length in bp (bold, under a ▼: dark red = on the curve, orange = more than 1.5 bp off the curve through the other bands, grey = left out of the curve), so you can read the ladder straight off the trace, and the sized peaks (green: quality ≥ 80, orange: lower); Fragment analysis ▸ Label peaks with quality ≥ sets the cut-off and Fragment analysis ▸ Dye-corrected traces shows the channels with the overlap removed.
@@ -320,7 +328,7 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
 • A primer/dye front far taller than the ladder (tens of thousands against bands of a few hundred) no longer hides the ladder: the ladder's peak thresholds ignore a few towering peaks, and a peak many times taller than the bands is never taken as a band. Bands buried in the front (often 60–125 bp) are simply left out, and long ladders (ET900-R, 60–900 bp) are fitted with a curve that follows their bend.
 • No ladder found, or only one fragment matched: you get a warning and NO lengths. Treat that as “not measured”.
 • **Never size CTC-CE runs this way.** Their internal standard is a few same-length conformers, not a ladder, and it can line up with a GeneScan table convincingly enough to give believable but meaningless numbers. Use peak picking and MF instead.
-• Results: a CSV/JSON table or an HTML report; Fragment analysis ▸ Save the last sizing table… saves it again.
+• Results: Fragment analysis ▸ Sized peaks table… lists every sized peak (sortable; the ladder bands on request; low-quality peaks in red) with each well's warnings; double-click a row to show the well. When sizing ends it offers to save a CSV/JSON table or an HTML report; Fragment analysis ▸ Save the last sizing table… saves it again.
 • Checked against Genetic Profiler 2.2 on its own demo plates: the same ladder bands in 99.4 % of cases, sizes within 0.1 bp for 95 % of peaks, no dye-specific offset."""),
 
     ("Comments and run info", """\
@@ -330,19 +338,21 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
 
     ("Files and export", """\
 • File ▸ Export sequence (FASTA)… — the called bases per well.
-• File ▸ Export peak table (CSV)… — called bases with scan position and quality.
-• File ▸ Export trace text (V + µA)… — the raw values.
+• File ▸ Export base-call peaks (CSV)… (Ctrl+E) — called bases with scan position and quality.
+• File ▸ Export trace text (V + µA)… — the raw values of every channel.
 • File ▸ Save graph image… — the graphs as PNG, PDF or SVG.
 • File ▸ Save settings JSON… / File ▸ Load settings JSON… — your caller setup.
+• Every save dialog suggests a name (run_what_date) and opens in the folder you last used for that kind of file.
+• Quitting with picked peaks or measured areas that are not saved asks first.
 • library/ (beside the program) holds IS marks, calls, corrections, learned standards and your view preferences. Comment files sit beside the data files."""),
 
     ("Keyboard and mouse", """\
 ```
   ↓  ↑  ←  →  PgDn  PgUp   page through wells (whole wells with Overlay runs)
   Ctrl+A                   select every sample in the list (not in text boxes)
-  Space                    start / stop the auto-tour (in the Samples list)
+  Space                    start / stop the auto-tour (not while typing)
   Delete                   hide the selected files from the list
-  Home                     reset the view
+  Home                     reset the view (not while typing)
   Alt+← / Alt+→            slide the graph under the mouse one scan
                            (Alt+Shift: ten); Alt+Home resets it
   Ctrl+Z                   undo the last pick or measurement
@@ -350,8 +360,11 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   Enter (Scans boxes)      zoom to the typed scan range
   Ctrl+O                   add a data folder    Ctrl+Q   quit
   Ctrl+S                   save the table in use (picks while picking, else auto-genotype)
-  Ctrl+Shift+S             save the graph image Ctrl+E   export the peak table
-  Ctrl+P                   plate map            F5       redraw
+  Ctrl+Shift+S             save the graph image Ctrl+E   export base-call peaks
+  Ctrl+P                   plate map on / off   F5       redraw
+  Ctrl+G                   genotype plate (SNP engine)
+  Ctrl+/                   list of keyboard shortcuts
+  Esc / Ctrl+W             close a dialog (F1 in a dialog opens this manual)
   F10 / Alt+letter         open the menus (the underlined letter), arrows to move
   F1                       this manual          F11   full screen / restore
   Esc                      cancel a long job, leave full screen, or leave peak picking
@@ -370,7 +383,7 @@ Help ▸ Keyboard shortcuts… lists all of them in one table."""),
 • **Channels look swapped** — the dye order is wrong for that run: Comments ▸ Run info… shows which order is used and where it came from; Comments ▸ Dye order of this run… fixes it for that run.
 • **A weak well looks flat** — Y scale: Each graph, or zoom in with Fit Y to view on.
 • **The table under the graphs is gone** — the wells on screen have nothing for it; View ▸ Always show table under graphs keeps it.
-• **Auto-genotyping finds no standard in some wells** — mark a few more wells, spread over different columns, and run Auto genotyping ▸ Semi automatic standard… again. Check Auto genotyping ▸ Channel roles (standard / sample)… too.
+• **Auto-genotyping finds no standard in some wells** — mark a few more wells, spread over different columns, and run Auto genotyping ▸ Semi-automatic standard… again. Check Auto genotyping ▸ Channel roles (standard / sample)… too.
 • **Letters on a fragment run** — Base calling ▸ Remove base calls.
 • **Clicking does not pick a peak** — picking needs Manual genotyping ▸ Manual peak picking… (the amber banner shows it is on); with Ctrl held the click zooms instead.
 • **Where is well H07?** — ▦ Plate shows the plate; click the well."""),

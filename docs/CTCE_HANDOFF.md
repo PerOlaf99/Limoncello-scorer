@@ -422,3 +422,79 @@ python3 ctce_marks_benchmark.py --data "<folder with the run folders>" \
 - `tests/test_ctce.py`: 17 tests (+ Homo1 marked static by the other temperature, a bump on Homo2's rise, merging heteroduplexes as one area, doublets paired in order, width stopping at a valley).
   - The synthetic species test now expects the drag convention for overlapping heteroduplexes (the sum reads low).
 - The full suite passes.
+
+## 2026-12-11: GUI step 2 done on branch `gui-step2-wip`
+
+Step 2 ("one result set") is written and tested on the home PC; see
+`docs/GUI_REVIEW.md`, "Step 2". Genotype plate (Ctrl+G) now feeds the table
+(new genotype column), the plate map (docked in the sidebar, Ctrl+P, "2/4"
+in purple), the overlay and Save. Corrections keep the engine's answer and a
+history, and can be reverted. Tests: `tests/test_one_result_set.py`.
+
+Later the same day a second review (three agents: code health, menus /
+layout / fonts, features / files / shortcuts) was done and its first three
+groups fixed on the same branch; `docs/GUI_REVIEW.md`, "Second review",
+lists what was fixed and what is still open. In short:
+- both genotyping commands keep corrections (`_adopt_results`); Save writes
+  what the table shows; the overlay keeps its zoom after an edit;
+- quitting with unsaved picks asks; Ctrl+S is safe with Caps Lock; sizing
+  saves after it runs; one save dialog (`_ask_save`) suggests
+  run_what_date and remembers folders;
+- sidebar panes with dividers, scrollbars on every list and table, a
+  settings dialog whose buttons stay in view.
+
+Before merging to `main`:
+1. run Genotype plate on 090309Run01 with template REV3L_668 on the work PC
+   (the data disk is not at home) and check that the table, the map and the
+   overlay agree;
+2. run the full suite there too: the 55 tests that need the disk (e.g.
+   `tests/test_auto_genotype_ui.py`, whose column test now expects ispeaks
+   at `#13`) were skipped at home;
+3. look at the window once: the new sidebar panes and table scrollbars.
+
+A third batch the same day fixed the remaining "does not do what it says"
+items (Space / Home while typing, Esc in every dialog, Show hidden, Wrap
+rows tick, overlay wheel zoom, naming), added menu items for engine features
+(Library contents, QC report, Sized peaks table, installed parts in About,
+dye-overlap crosstalk), calls from hand-picked peaks, and faster paging;
+see `docs/GUI_REVIEW.md`, "Third batch".
+
+Next, from the open list in `docs/GUI_REVIEW.md`: text size / theme, then
+Ctrl+F / Ctrl+C / F2 and Open recent, then the menu tree.
+
+## 2026-12-13: where to pick up at work (branch `gui-step2-wip`)
+
+**Start:** `git fetch && git switch gui-step2-wip && git pull`. Everything
+from home is pushed; nothing is merged to `main` yet.
+
+Done at home since 2026-12-11 (details in `docs/GUI_REVIEW.md`, "Fourth
+batch"): nature photo back on the empty view, Colors box shows whole names,
+Smooth ▾ option next to Baseline, Add data folder no longer freezes the
+window (and Quit closes it), each opened run and its files share a pale
+colour in the left lists. Full suite at home: 544 passed, 55 skipped (the
+skipped ones need the data disk).
+
+**To do at work, in this order:**
+1. `~/.venvs/limoncello/bin/python -m pytest -q` with the data disk mounted:
+   the 55 skipped tests must pass too (e.g. `tests/test_auto_genotype_ui.py`
+   expects ispeaks at column `#13`).
+2. Open 090309Run01, Genotype plate (Ctrl+G) with REV3L_668: table, docked
+   plate map (Ctrl+P) and overlay must agree; edit one call, revert it, Save
+   genotyping table (Ctrl+S) and check the CSV.
+3. Look at the window once on the work screen: sidebar panes, run colours
+   with several runs open, Colors box, Smooth ▾ on a noisy trace, Add data
+   folder (zenity) then Quit while it is open.
+4. If all is well, merge: `git switch main && git merge --no-ff gui-step2-wip
+   && git push`.
+
+**Questions still open from home:**
+- MB4000 "only 9,500 scans": every demo .rsd has 9,965 scans and all are
+  drawn (checked A01 in raw, processed and esd views). If it still looks
+  cut on a real well, note the well, the view and the scan boxes; Home resets
+  a kept zoom.
+- Is the window still too white? Offered: a soft grey or pale lemon
+  background instead of pure white.
+
+**Next work after the merge** (open list in `docs/GUI_REVIEW.md`): text
+size / theme (View ▸ Text size, 9 pt floor), then Ctrl+F / Ctrl+C / F2 and
+Open recent with remembered Data folders, then the menu tree.

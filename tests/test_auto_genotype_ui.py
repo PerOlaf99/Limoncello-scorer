@@ -22,7 +22,9 @@ import genotyping  # noqa: E402
 import scorer  # noqa: E402
 from sequence_analyzer import LimoncelloAnalyzerApp  # noqa: E402
 
-RUN = Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01")
+RUN = next((p for p in (Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01"),
+                  Path("/run/media/per/NVMe Disk/CTCE data/OY_rs1695_T9_270910Run01"))  # work PC
+      if p.is_dir()), Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01"))
 WELLS = ["A01", "A02", "A03", "A04"]
 
 
@@ -47,7 +49,9 @@ def app(monkeypatch, tmp_path):
         app.docs[str(p.resolve())] = analyzer_core.load_trace(
             p, base_order=app.base_order_var.get())
         app.file_list.insert(tk.END, f"run/{p.name}")
-    app.n_graphs.set(1)
+    # one graph per well: the Graphs box drives the selection (a redraw with
+    # 1 graph narrows the selection to the one well on screen)
+    app.n_graphs.set(len(paths))
     app.selected = paths
     app.files = paths          # the sample window, for the no-selection fallback
     yield app
@@ -94,7 +98,7 @@ def test_the_menu_actually_offers_auto_genotyping(app):
     labels = [lbl for _, lbl in _entries(auto)]
     assert "Auto-genotype sample window…" in labels, labels
     assert "Channel roles (standard / sample)…" in labels, labels
-    assert "Save auto-genotype table…" in labels, labels
+    assert "Save genotyping table…" in labels, labels
 
 
 def test_the_menu_offers_a_saved_standard(app):
@@ -335,6 +339,17 @@ def _mark_two(app):
     _run_auto(app)
 
 
+def _combobox(win):
+    """The editor's genotype box, wherever the layout puts it."""
+    for child in win.winfo_children():
+        if isinstance(child, ttk.Combobox):
+            return child
+        found = _combobox(child)
+        if found is not None:
+            return found
+    return None
+
+
 def _all_buttons(win):
     out = []
     for child in win.winfo_children():
@@ -390,7 +405,7 @@ def test_double_click_edits_a_call_and_the_export_writes_the_override(
     win = app._auto_edit_win
     assert win is not None
     # the dialog lists the engine's vocabulary
-    om = win.winfo_children()[1]
+    om = _combobox(win)
     assert isinstance(om, ttk.Combobox)
     win._var.set("no-call")
     win._apply()
@@ -410,7 +425,7 @@ def test_double_click_edits_a_call_and_the_export_writes_the_override(
 def test_marks_alone_are_enough_to_genotype_the_whole_plate(app):
     """Mark a few wells, press Auto, get the plate back -- no extra step.
 
-    Semi automatic standard… was a separate requirement nobody enforced, so
+    Semi-automatic standard… was a separate requirement nobody enforced, so
     marking the IS and running Auto gave the marked wells and a wall of
     no-calls.  Auto now fits the same model from the same marks itself and
     writes the placements into the pick table, so the two hand marks carry
@@ -480,7 +495,7 @@ def test_the_marked_wells_report_counts_and_lists_the_marks(app, monkeypatch):
 
 def test_the_marked_wells_is_a_menu_item(app):
     gen = _find_genotyping_menu(app)
-    assert ("command", "Marked IS wells…") in _entries(gen), _entries(gen)
+    assert ("command", "Show marked standard wells…") in _entries(gen), _entries(gen)
 
 
 def test_auto_targets_falls_back_to_the_whole_sample_window(app):
@@ -610,7 +625,7 @@ def test_the_table_addresses_its_columns_by_name(app):
     wrong cell as soon as a column is added."""
     _mark_two(app)
     assert app._geno_col("call") == "#2"
-    assert app._geno_col("ispeaks") == "#12"
+    assert app._geno_col("ispeaks") == "#13"
     assert app._geno_col("reason") == f"#{len(app._auto_cols)}"
     assert app._geno_col("no-such-column") == ""
 
@@ -737,7 +752,7 @@ def test_a_real_double_click_on_a_table_cell_opens_its_editor(app):
     assert bbox, "the call cell must be on screen to click it"
     _double_click(tree, _cell_centre(bbox, 0), _cell_centre(bbox, 1))
     assert app._auto_edit_win is not None, "a double-click on call did nothing"
-    assert isinstance(app._auto_edit_win.winfo_children()[1], ttk.Combobox)
+    assert isinstance(_combobox(app._auto_edit_win), ttk.Combobox)
     app._auto_edit_close()
 
     tree.see(iid)

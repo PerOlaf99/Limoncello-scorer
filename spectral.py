@@ -347,3 +347,19 @@ def plate_matrix(run_folder, channels_by_well: Optional[Dict[str, np.ndarray]] =
         if m is not None:
             return m
     return identity()
+
+
+def leftover_crosstalk(channels_by_well: Dict[str, np.ndarray], m=None, cut: int = 1000):
+    """How well a dye-overlap correction works: for every clean single-dye
+    peak of a run, the strongest *other* channel relative to the dye's own
+    after correcting with *m* (``None``: uncorrected).  Returns
+    ``(median, 90th percentile, n peaks)``; lower is better, a perfect matrix
+    leaves about 0.  (The measure of tools/fragment_sizing_qc/matrix_check.py.)"""
+    vals = []
+    for x in channels_by_well.values():
+        y = m.correct(x) if m is not None else x
+        for v, _w in peak_signatures(y, cut):
+            vals.append(float(np.sort(v)[-2]))
+    if not vals:
+        return None
+    return float(np.median(vals)), float(np.percentile(vals, 90)), len(vals)

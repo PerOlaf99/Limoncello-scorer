@@ -76,3 +76,35 @@ def test_window_draws_and_a_click_shows_the_well(plate):
         assert len([ln for ln in win.ax.get_lines() if ln.get_gid()]) >= 90
     finally:
         root.destroy()
+
+
+def test_recolour_changes_colours_and_keeps_the_zoom(plate):
+    """After a table edit the overlay only recolours: no re-plot, no reset
+    of the user's zoom, and the corrected well takes its new colour."""
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    root.withdraw()
+    truth, arrs = plate
+    calls = {}
+    try:
+        win = po.PlateOverlay(
+            root, runs=lambda: ["RUN1"],
+            files_for=lambda run: {w: f"/data/{run}/{w}.rsd" for w in arrs},
+            load=lambda p: arrs[p.rsplit("/", 1)[1][:-4]],
+            order_for=lambda d: ORDER, show=lambda p: None, status=lambda t: None,
+            calls_for=lambda run: calls)
+        well = next(iter(win._lines))
+        line = win._lines[well]
+        win.ax.set_xlim(1000, 1100)                       # the user zoomed in
+        calls[well] = "2/4"
+        win.recolour()
+        assert win._lines[well] is line                   # not plotted again
+        assert win.ax.get_xlim() == (1000, 1100)
+        from matplotlib.colors import to_hex
+        assert to_hex(line.get_color()) == po.NEW_ALLELE_COLOUR.lower()
+        assert any("2/4 (1)" == t.get_text() for t in win.ax.get_legend().get_texts())
+    finally:
+        root.destroy()
