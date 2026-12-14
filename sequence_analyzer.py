@@ -2635,11 +2635,20 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if os.environ.get("LIMONCELLO_NO_DND", "") == "1":
             return False
         try:
-            from tkinterdnd2 import TkinterDnD
-            TkinterDnD.require(self)          # loads tkdnd into this Tk
+            # a system tkdnd (apt install tkdnd) first, else the copy that
+            # comes with the tkinterdnd2 package
+            try:
+                self.tk.call("package", "require", "tkdnd")
+            except tk.TclError:
+                from tkinterdnd2 import TkinterDnD
+                TkinterDnD.require(self)
             self.tk.call("tkdnd::drop_target", "register", self._w,
                          ("DND_Files",))
         except Exception:                                  # noqa: BLE001
+            print("Drag and drop of folders is off: this Python has neither "
+                  "tkinterdnd2 (pip install tkinterdnd2) nor tkdnd "
+                  f"(apt install tkdnd). Python: {sys.executable}",
+                  file=sys.stderr)
             return False
         # tkdnd fills in %D (the dropped paths, a Tcl list) itself
         self.tk.call("bind", self._w, "<<DropEnter>>",
