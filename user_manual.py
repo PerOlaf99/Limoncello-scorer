@@ -21,13 +21,13 @@ SECTIONS = [
 Limoncello shows capillary-electrophoresis traces (.rsd, .scf, ABI .ab1/.fsa — up to five dyes, e.g. LIZ on Ch5 — and text/CSV exports) and does three different jobs with them. They are kept apart on purpose — pick the one that matches your run:
 
 • **Base calling** — read the DNA sequence from a sequencing run. → Quick start: base calling.
-• **Genotyping (CTC-CE)** — call genotypes from duplex peaks against an internal standard, by clicking peaks or automatically for a whole plate. → Quick start: genotyping.
-• **Fragment-length sizing** — give peaks a length in bp against a real size ladder. Never for CTC-CE runs. → Quick start: fragment sizing.
+• **Genotyping (CTCE)** — call genotypes from duplex peaks against an internal standard, by clicking peaks or automatically for a whole plate. → Quick start: genotyping.
+• **Fragment-length sizing** — give peaks a length in bp against a real size ladder. Never for CTCE runs. → Quick start: fragment sizing.
 
 The window:
 ```
  ┌ menus: File  View  Base calling  Manual genotyping  Auto genotyping  Fragment analysis  Comments  Help
- ├ channel bar: Ch1..Ch4 (Ch5 on five-dye runs) · µA · Time (min) · ▶ Tour + interval · Align · Plate map · Colors
+ ├ channel bar: Ch1..Ch4 (Ch5 on five-dye runs) · µA · Time (min) · ▶ Tour + interval · Align · Plate map · Colours
  ├ view bar: Graphs · wells shown · Zoom · Scans · Y scale · Fit Y · Overlay · Align · Plate · Reset
  ├ (while picking) a coloured banner: what the mouse does now · Exit
  │ Data folders │
@@ -57,8 +57,8 @@ New here? Open a folder (File ▸ Add data folder…, or drag it from the file m
 • Dye order: sequencing runs declare it in their own files, and that is used automatically (Comments ▸ Run info… shows it). For a run that declares none, the general setting applies (⚙ Base-call settings… → Dye / channel → Base order (instrument); DYEnamic runs are TGCA, ET-primer runs ACTG); Comments ▸ Dye order of this run… overrides it for one run.
 • Called a fragment run by mistake? Base calling ▸ Remove base calls removes the letters; the data files are never changed."""),
 
-    ("Quick start: genotyping (CTC-CE)", """\
-Every CTC-CE well carries an internal standard: four peaks of ONE fragment — two homoduplexes and two heteroduplexes (see Manual genotyping: the internal standard). Genotypes are read from the sample's duplex peaks relative to it.
+    ("Quick start: genotyping (CTCE)", """\
+Every CTCE well carries an internal standard: four peaks of ONE fragment — two homoduplexes and two heteroduplexes (see Manual genotyping: the internal standard). Genotypes are read from the sample's duplex peaks relative to it.
 
 Automatic, for a whole plate:
 1. Check Auto genotyping ▸ Channel roles (standard / sample)… — which channel carries the standard and which the sample (the T9 kit: Ch3 standard, Ch2 sample).
@@ -80,7 +80,7 @@ Only for runs with a real multi-fragment size ladder in its own channel.
 3. Pick the ladder — "Automatic" (recommended) finds the kit and its channel in each run; or name the kit you used (Manage ladders… adds or imports one) — its channel, the sample channels (all but the ladder's, or one) and the dye-overlap correction, and press Size. The dialog remembers your last choice. If you know the kit, naming it is the safest choice on a damaged or test run.
 4. The table (CSV/JSON) lists every ladder band (scan, height, predicted bp) and every sized peak (channel, dye, scan, size, height, width, area, S/N, quality 0–100, flags). The sizes are also labelled on the traces.
 5. Read the quality before trusting a length: rows from a well whose ladder did not fit carry ladder_ok = False, and a channel without a ladder gives a warning and no lengths.
-Do NOT size CTC-CE runs this way: their internal standard is four conformers of one fragment, not a ladder — see Fragment-length sizing."""),
+Do NOT size CTCE runs this way: their internal standard is four conformers of one fragment, not a ladder — see Fragment-length sizing."""),
 
     ("Data folders and the samples list", """\
 Data folders (top left)
@@ -175,7 +175,7 @@ Plate map
 
 Channels and colours
 • The channel bar ticks Ch1–Ch4 in the run's physical order, each labelled with the base it carries in the run on screen (runs can differ — see Base calling menu). Hiding a channel hides it everywhere, including from picking and area measurement.
-• View ▸ Trace colors (or the box at the right of the channel bar) chooses a colour scheme:
+• View ▸ Trace colours (or the box at the right of the channel bar) chooses a colour scheme:
 ```
   Classic                    MegaBACE look, colour per BASE:
                              A green · C blue · T red · G black
@@ -223,7 +223,7 @@ Two click modes share the main window — the same graphs, zoom, channels and pa
 
 • Manual genotyping ▸ Manual peak picking… — click a peak (or beside it): it is found, shaded and logged with scan, channel, height and area. Hovering shows a crosshair and a readout of the nearest peak.
 • Manual genotyping ▸ Peak area by drag… — hold the left button and drag between two points: the straight line between them is the baseline and the area above it is measured, exactly as drawn. For crowded or odd-shaped peaks. The channel measured is the one with the largest area in the span among the channels switched on — untick the standard's channel to measure only the sample.
-• Manual genotyping ▸ Mark peaks as standard… — marks the internal standard in every well you picked peaks in: the earlier two picked peaks become HOM1/HOM2, the later two HET1/HET2. An optional fragment length (bp) can be entered. Marks are saved to library/ and seed auto-genotyping.
+• Manual genotyping ▸ Mark peaks as standard… — marks the internal standard in every well you picked peaks in: the earlier two picked peaks become HOM1/HOM2, the later two HET1/HET2. An optional fragment length (bp) can be entered. Marks are saved to library/ and seed auto genotyping.
 • Manual genotyping ▸ Mark standard in shown wells (also the button in the picking banner) — places the standard in every well on screen from the shape learned by Semi-automatic standard…; wells with picks but no mark are marked from their picks. Automatic marks are labelled as such in the table.
 • Manual genotyping ▸ Show marked standard wells… — lists the wells that carry a mark, i.e. what the plate will be fitted to.
 • Manual genotyping ▸ Undo last pick / measurement (Ctrl+Z) and Manual genotyping ▸ Clear picks / measurements in all wells… (it asks first; the picking bar's Clear shown wells clears only the wells on screen). To remove one particular peak: hold R and click it (if it was a standard band it is dropped from the standard too). Right-click does NOT remove — it resets the zoom.
@@ -233,7 +233,7 @@ Two click modes share the main window — the same graphs, zoom, channels and pa
 • Manual genotyping ▸ Picking options… ▸ Add +A (A-addition) peak (off by default) tags the Taq A-addition trailing a main peak; leave it off when two alleles sit close together. Manual genotyping ▸ Picking options… ▸ Mark start/end from the 2nd derivative (off by default) marks where each peak lifts off and returns. Manual genotyping ▸ Picking options… ▸ Pick on any channel (auto), or Lock picks to Ch1–Ch4 to pick only on one channel.
 
 The internal standard
-The four standard peaks are ONE fragment (one length in bp). Cycling-temperature CE separates them by sequence: two homoduplexes (peaks 1–2, differing by the SNP base) and two heteroduplexes (peaks 3–4, a mismatched Watson/Crick pair). Allele fractions come from the relative areas of these duplex peaks — no size ladder is involved.
+The four standard peaks are ONE fragment (one length in bp). CTCE separates them by sequence: two homoduplexes (peaks 1–2, differing by the SNP base) and two heteroduplexes (peaks 3–4, a mismatched Watson/Crick pair). Allele fractions come from the relative areas of these duplex peaks — no size ladder is involved.
 
 Areas and fractions
 • A picked peak's area runs between its own two valleys (at most 0.95 × the run's peak spacing), so two close alleles do not share area.
@@ -256,11 +256,11 @@ Areas and fractions
 • Auto genotyping ▸ Save genotyping table… (Ctrl+S) — everything the table shows, as CSV / .xlsx / JSON, with the genotype, the engine's answer for corrected wells and the edit history.
 • Auto genotyping ▸ Library contents… — which runs in the library/ folder have standard marks and calls.
 • Auto genotyping ▸ Export library for ML… — every stored call and correction as training rows (see MARK_LIBRARY.md).
-• Auto genotyping ▸ CTCE analysis… — cycling temperature CE (see the section CTCE analysis).
+• Auto genotyping ▸ CTCE analysis… — cycling temperature capillary electrophoresis (see the section CTCE analysis).
 Marks, calls and learned standards are kept in the library/ folder beside the program, so a restart does not lose a marked plate."""),
 
     ("CTCE analysis", """\
-Cycling temperature capillary electrophoresis separates the duplexes of a fragment by how they melt (Ekstrøm, Bjørheim & Thilly 2007). Raising the temperature moves the partly melted duplex peaks later, while ssDNA, primers and the labelled oligo keep their relative position. Too cold: all duplexes still run as one peak; in the window: they resolve (four peaks for two variants — two homoduplexes, two heteroduplexes — up to n² for n variants); too hot: they stop moving apart and merge again.
+Cycling temperature capillary electrophoresis (CTCE) separates the duplexes of a fragment by how they melt (Ekstrøm, Bjørheim & Thilly 2007). Raising the temperature moves the partly melted duplex peaks later, while ssDNA, primers and the labelled oligo keep their relative position. Too cold: all duplexes still run as one peak; in the window: they resolve (four peaks for two variants — two homoduplexes, two heteroduplexes — up to n² for n variants); too hot: they stop moving apart and merge again.
 
 Auto genotyping ▸ CTCE analysis… finds the peaks of interest of a plate and measures them:
 • **Plate** — the runs of one plate (folders that differ only by RunNN). Each run's temperature is read from its .rsd, and the runs are ordered by it, so a hotter run done first still shifts the right way.
@@ -313,7 +313,7 @@ Auto genotyping ▸ CTCE analysis… finds the peaks of interest of a plate and 
 """),
 
     ("Fragment-length sizing", """\
-Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp against a ladder run in its own channel, as Genetic Profiler does. It is a different analysis from peak picking and CTC-CE genotyping.
+Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp against a ladder run in its own channel, as Genetic Profiler does. It is a different analysis from peak picking and CTCE genotyping.
 • Dye overlap: every dye also shows up in its neighbours' channels (on MegaBACE plates HEX reads at 56–109 % in the NED channel), which leaves pull-up copies of strong peaks. Sizing removes it first with a spectral overlap matrix — the run's own Genetic Profiler calibration (xtm/xtalk.tdb) or one measured from the plate's single-dye matrix-standard wells, found automatically. Choose with Fragment analysis ▸ Dye-overlap correction; Fragment analysis ▸ Dye-overlap matrix of this run… shows the matrix, where it came from, the dye on each channel, and how well it works: the crosstalk left on the run's clean single-dye peaks with and without it.
 • Every channel is baseline-corrected before peaks are found; a peak must stand 50 units above the baseline. Peaks below half the smallest ladder band (the primer/dye blob) are left out.
 • Each sized peak gets a quality score 0–100 from the ladder fit, signal/noise, peak shape, dye pull-up, position inside the ladder and clipping; the flags column says which lowered it.
@@ -327,7 +327,7 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
 • Test plates with the ladder in a few wells only (e.g. a polymer test with ET900-R in H01 and H12): one well is enough when its fit is very strong (30+ bands, tight, little left unexplained). Otherwise the whole plate is searched, which takes a few minutes for 96 wells — or name the kit.
 • A primer/dye front far taller than the ladder (tens of thousands against bands of a few hundred) no longer hides the ladder: the ladder's peak thresholds ignore a few towering peaks, and a peak many times taller than the bands is never taken as a band. Bands buried in the front (often 60–125 bp) are simply left out, and long ladders (ET900-R, 60–900 bp) are fitted with a curve that follows their bend.
 • No ladder found, or only one fragment matched: you get a warning and NO lengths. Treat that as “not measured”.
-• **Never size CTC-CE runs this way.** Their internal standard is a few same-length conformers, not a ladder, and it can line up with a GeneScan table convincingly enough to give believable but meaningless numbers. Use peak picking and MF instead.
+• **Never size CTCE runs this way.** Their internal standard is a few same-length conformers, not a ladder, and it can line up with a GeneScan table convincingly enough to give believable but meaningless numbers. Use peak picking and MF instead.
 • Results: Fragment analysis ▸ Sized peaks table… lists every sized peak (sortable; the ladder bands on request; low-quality peaks in red) with each well's warnings; double-click a row to show the well. When sizing ends it offers to save a CSV/JSON table or an HTML report; Fragment analysis ▸ Save the last sizing table… saves it again.
 • Checked against Genetic Profiler 2.2 on its own demo plates: the same ladder bands in 99.4 % of cases, sizes within 0.1 bp for 95 % of peaks, no dye-specific offset."""),
 
@@ -384,7 +384,7 @@ Help ▸ Keyboard shortcuts… lists all of them in one table."""),
 • **Channels look swapped** — the dye order is wrong for that run: Comments ▸ Run info… shows which order is used and where it came from; Comments ▸ Dye order of this run… fixes it for that run.
 • **A weak well looks flat** — Y scale: Each graph, or zoom in with Fit Y to view on.
 • **The table under the graphs is gone** — the wells on screen have nothing for it; View ▸ Always show table under graphs keeps it.
-• **Auto-genotyping finds no standard in some wells** — mark a few more wells, spread over different columns, and run Auto genotyping ▸ Semi-automatic standard… again. Check Auto genotyping ▸ Channel roles (standard / sample)… too.
+• **Auto genotyping finds no standard in some wells** — mark a few more wells, spread over different columns, and run Auto genotyping ▸ Semi-automatic standard… again. Check Auto genotyping ▸ Channel roles (standard / sample)… too.
 • **Letters on a fragment run** — Base calling ▸ Remove base calls.
 • **Clicking does not pick a peak** — picking needs Manual genotyping ▸ Manual peak picking… (the amber banner shows it is on); with Ctrl held the click zooms instead.
 • **Where is well H07?** — ▦ Plate shows the plate; click the well."""),

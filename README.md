@@ -24,7 +24,7 @@ The full user manual, with quick starts for each job, is in the app:
 | Dye order per run (declared by the file, or chosen per run) | Yes — Comments → Dye order of this run… |
 | Picking-mode banner (what the mouse does, Exit / Esc) | Yes |
 | X axis | Tick numbers only on the bottom pane; **Time (min)** toggle (1.75 Hz) |
-| Trace colors / dye sets | Combobox beside the channel toggles + View → Trace colors palette |
+| Trace colours / dye sets | Combobox beside the channel toggles + View → Trace colours palette |
 | Pan/zoom | Wheel on the graphs zooms at the cursor (Ctrl: Y, Shift: pan), drag zooms a box, middle-drag pans; Zoom −/+ and a scan-range box; right-click/double-click/Home resets |
 | Y scaling | Shared or each graph its own; Fit Y to view |
 | Align graphs to each other | Shift+drag a graph, Alt+←/→ nudge, ⇄ Align (cross-correlation in view, or on the internal standard with stretch); display only — true scans kept |
@@ -36,11 +36,11 @@ The full user manual, with quick starts for each job, is in the app:
 | Run info panel | Yes — Comments menu |
 | Undo a mistaken base call (clear overlay) | Yes — Base calling → Remove base calls |
 | Sequencing trace (ESD peaks) view | Yes — Base calling menu + View menu |
-| Genotyping — manual peak picking (click/area, +A tagging, CTC-CE duplex internal standard, CSV/Excel/JSON export for ML) | Yes — Manual genotyping menu |
+| Genotyping — manual peak picking (click/area, +A tagging, CTCE duplex internal standard, CSV/Excel/JSON export for ML) | Yes — Manual genotyping menu |
 | Fragments/alleles used for ML training library | Built by manual picks (with or without internal standard) |
 | Mark library — durable internal-standard marks, engine calls and fitted standards (`library/`) | Yes — see [MARK_LIBRARY.md](MARK_LIBRARY.md) |
 | Scoring & QC — genotype calls + confidence, per-well read QC, HTML report | Yes — `scorer.py` (headless CLI `limoncello-scorer`) |
-| Batch auto-genotyping — find the internal-standard quartet and call every well | Yes — Auto genotyping menu |
+| Batch auto genotyping — find the internal-standard quartet and call every well | Yes — Auto genotyping menu |
 | CTCE analysis — peaks of interest from how they move between run temperatures (or by shape at one temperature, or from picked peaks); Hom2/Hom3/heteroduplex blocks (main peak + stutter) found as a plate-learnt pattern, clipped peaks measured in another channel, minor-variant fraction by mass action | Yes — Auto genotyping → CTCE analysis… (`ctce.py`) |
 | Fragment-length sizing — size PCR/ssDNA peaks against a ladder (bp), user-definable ladders | Yes — `scorer.py size` |
 
@@ -244,10 +244,10 @@ Dye / channel — default **ACTG** (MegaBACE: Ch1=A, Ch2=C, Ch3=T, Ch4=G);
 DYEnamic runs are **TGCA**. **Comments → Dye order of this run…** overrides it
 for one run, and **Comments → Run info…** says which order a well uses and why.
 
-## Trace colors / MegaBACE dye sets
+## Trace colours / MegaBACE dye sets
 
 The palette combo box (top of the plot area, near the **Channels:** toggles)
-and **View → Trace colors** control the trace colors. Traces are drawn in the
+and **View → Trace colours** control the trace colours. Traces are drawn in the
 run's **physical channel order** (Ch1..Ch4) — the first tick is always the
 first channel — each labelled by the base it carries (that base order is the
 chemistry under **⚙ Base-call settings → Dye/channel → Base order**, default
@@ -374,9 +374,9 @@ returns to plain viewing. **Peak picking is built from scratch:**
   another A-addition on the GC-clamp side, not stutter, so it is left unmarked
   rather than mislabelled. Turn the option off when clicking allele peaks so a
   second allele is not swallowed by the +A tag.
-- **Internal standard** (CTC-CE duplex pattern): the four standard peaks are
-  all **one** fragment (the same number of base pairs) — cycling-temperature
-  capillary electrophoresis separates them by *sequence*: peaks 1–2 are the two
+- **Internal standard** (CTCE duplex pattern): the four standard peaks are
+  all **one** fragment (the same number of base pairs) — cycling temperature
+  capillary electrophoresis (CTCE) separates them by *sequence*: peaks 1–2 are the two
   **homoduplexes** (they differ by the single SNP base of the rs number), peaks
   3–4 the two **heteroduplexes** made in the PCR when Watson and Crick strands
   pair wrongly, leaving one mismatch base pair. Pick that well's four standard
@@ -503,7 +503,7 @@ empty values; re-export the run from the instrument software to populate it.
 
 ## CTCE analysis (`ctce.py`)
 
-Cycling temperature CE separates the duplexes of a fragment by how they melt
+Cycling temperature capillary electrophoresis (CTCE) separates the duplexes of a fragment by how they melt
 (Ekstrøm, Bjørheim & Thilly, BMC Genetics 2007). **Auto genotyping → CTCE
 analysis…** works on the runs of one plate (folders that differ only by
 `RunNN`), in ONE channel, the sample channel:
@@ -577,7 +577,7 @@ There is also a third job, still library-only:
   matched in 41 of Per's 49 allele-4 wells.
   See [docs/GENOTYPING_ENGINE.md](docs/GENOTYPING_ENGINE.md).
 
-- **Batch auto-genotyping** — **Auto genotyping ▸ Auto-genotype
+- **Batch auto genotyping** — **Auto genotyping ▸ Auto-genotype
   sample window…** calls every selected well with no clicking:
   `auto_genotype()` locates the internal-standard quartet with
   `find_is_quartet()`, measures the sample's four duplexes, and returns a call
@@ -928,7 +928,7 @@ python -m pytest -q
 ```
 
 The suite covers the trace loaders, the vendored basecaller, the scorer logic,
-the auto-genotyping engine, drag-area measuring and the genotyping picker
+the auto genotyping engine, drag-area measuring and the genotyping picker
 engine; genotyping tests skip automatically where tkinter/matplotlib are
 unavailable, and the GUI tests (`tests/test_duplex_ui.py`,
 `tests/test_auto_genotype_ui.py`) additionally skip without a `DISPLAY`.

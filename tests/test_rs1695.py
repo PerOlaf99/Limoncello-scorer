@@ -1,6 +1,6 @@
 """rs1695 / T9 calls against the 96-well manual score.
 
-The plate is a real CTC-CE run (``OY_rs1695_T9_270910Run01``), so this is the
+The plate is a real CTCE run (``OY_rs1695_T9_270910Run01``), so this is the
 project's only ground truth.  The traces themselves are far too large to keep in
 the repository, so the fixtures hold the *measured* per-position duplex areas and
 peak significances instead; the calling rule is what gets regression-tested.

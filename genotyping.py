@@ -7,7 +7,7 @@ one repeat can be tagged automatically.  Nothing is tagged in front of the
 main peak: for a single-base-extension product that leading shoulder is
 another A-addition on the GC-clamp side, not stutter.
 
-The four internal-standard peaks are captured through the CTC-CE duplex
+The four internal-standard peaks are captured through the CTCE duplex
 pattern: peaks 1-2 are the two homoduplexes (they differ by the single SNP
 base of the rs number) and peaks 3-4 are the two heteroduplexes made in the
 PCR by Watson/Crick re-annealing (one mismatch base).  All four are the SAME
@@ -2387,7 +2387,7 @@ def channel_colors(base_order, colors=None, theme_mode="base"):
 class PeakPicker:
     """Headless click-to-pick peak recognition for one trace.
 
-    Holds the picked records, the CTC-CE internal-standard duplexes, the
+    Holds the picked records, the CTCE internal-standard duplexes, the
     optional shared fragment length and all recognition/detection logic.  The
     UI reads the same attributes (records, std, length_bp, col_color) and
     calls the same methods, so one engine can drive a dialog, an embedded
@@ -2853,10 +2853,10 @@ class PeakPicker:
                 return d
         return float(max(6.0, self.doc.n_scans * 0.004))
 
-    # ------------------------------------- internal-standard CTC-CE duplexes
-    # ------------------------------------- internal-standard CTC-CE duplexes
+    # ------------------------------------- internal-standard CTCE duplexes
+    # ------------------------------------- internal-standard CTCE duplexes
     def _duplex_names(self, n):
-        """CTC-CE duplex names for `n` picked peaks, in migration order.
+        """CTCE duplex names for `n` picked peaks, in migration order.
 
         In migration order the homoduplexes come first — the two alleles of a
         heterozygote one rs SNP base apart, or a single one for a homozygote —
@@ -2921,7 +2921,7 @@ class PeakPicker:
         return pos[:4]
 
     def mark_std(self, length_bp=None):
-        """Tag the standard mains (scan order) as the four CTC-CE duplexes:
+        """Tag the standard mains (scan order) as the four CTCE duplexes:
         HOM1, HOM2 (homoduplexes, one rs SNP base apart), HET1, HET2
         (heteroduplexes, one mismatch base from Watson/Crick re-annealing).
         All four are the same fragment, so a shared length (bp) is optional.
@@ -3045,7 +3045,7 @@ class PeakPicker:
     def _het_window(self):
         """How many scans count as one allelic position: a repeat (~ one base,
         from the channel spacing) with a little slack, never below HET_WINDOW.
-        On a CTC-CE run the two alleles of a heterozygote sit one base apart,
+        On a CTCE run the two alleles of a heterozygote sit one base apart,
         which is typically far more than the old fixed 8-scan window."""
         return max(HET_WINDOW, int(round(self._spacing() * 1.6)))
 
@@ -3270,7 +3270,7 @@ def save_table(path, rows):
 # drag to measure: a deliberately plainer manual area tool
 # --------------------------------------------------------------------------- #
 # PeakPicker decides for itself where a peak begins and ends, which is what you
-# want for a CTC-CE duplex run and exactly what you do not want when you are
+# want for a CTCE duplex run and exactly what you do not want when you are
 # measuring one specific hump by hand.  This tool takes the operator's word for
 # it: press, drag, release.  The two scans you drag between are the baseline
 # endpoints, and the area is whatever the trace stands above that line.
@@ -3567,12 +3567,12 @@ class GenotypingEditor(ttk.Frame):
                                    foreground="#0F3A6E", wraplength=320, justify=tk.LEFT)
         self.het_label.pack(anchor=tk.W, pady=(4, 0))
 
-        std = ttk.LabelFrame(right, text="Internal standard (CTC-CE duplex pattern)",
+        std = ttk.LabelFrame(right, text="Internal standard (CTCE duplex pattern)",
                              padding=6)
         std.pack(fill=tk.X, padx=4, pady=4)
         fw = 330
         ttk.Label(std, text="The four standard peaks are the SAME fragment (same bp),\n"
-                            "separated by cycling-temperature CE according to sequence:\n"
+                            "separated by CTCE according to sequence:\n"
                             "peaks 1-2 = the two homoduplexes (they differ by the single\n"
                             "SNP base of the rs number); peaks 3-4 = the two heteroduplexes\n"
                             "made in the PCR by Watson/Crick re-annealing (one mismatch base).",
@@ -3674,7 +3674,7 @@ class GenotypingEditor(ttk.Frame):
     def _status(self, msg):
         self.het_label.config(text=msg)
 
-    # ------------------------------------- internal-standard CTC-CE duplexes
+    # ------------------------------------- internal-standard CTCE duplexes
     def _mark_std(self):
         try:
             val = float(self.len_entry.get())

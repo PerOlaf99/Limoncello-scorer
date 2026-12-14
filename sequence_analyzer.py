@@ -19,7 +19,7 @@ not commercial instrument algorithms.
 
 Genotyping sits next to base calling in the Genotyping menu: manual peak
 picking straight on the stacked viewer (batch 4-6 wells at a time, click to
-pick, CTC-CE duplex internal standard, CSV/Excel/JSON export for ML).
+pick, CTCE duplex internal standard, CSV/Excel/JSON export for ML).
 
 Run:
   python sequence_analyzer.py
@@ -259,7 +259,7 @@ BUTTON_HELP = {
     "mark picked peaks as standard": "Mark the picked peaks as the internal standard.",
     "mark start/end from the 2nd derivative": "Set each peak's start and end "
                                               "where its curvature changes.",
-    # base-calling settings
+    # base calling settings
     "colour separation": "Separate the four dyes with the colour matrix "
                          "before calling (removes dye overlap).",
     "colour separation adapts along the read": "Let the dye matrix change along "
@@ -716,7 +716,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._area_drag = None
         self._area_cursors: list = []
         self._gen_active_path: Optional[Path] = None
-        # Auto-genotyping: which physical channel carries the internal
+        # Auto genotyping: which physical channel carries the internal
         # standard and which carries the sample.  These are per-run assay
         # roles, not dye names -- they start at the T9 kit's Ch3/Ch2 but the
         # user can move them, and the pairing is checked before a single well
@@ -732,7 +732,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             value=float(mark_library.load_prefs().get("min_het_frac", 0.0)))
         self._auto_rows: list = []
         # The plate model learned by the semi-automatic pass, if one has been
-        # run.  Auto-genotyping uses it when present and refuses to guess a
+        # run.  Auto genotyping uses it when present and refuses to guess a
         # standard when it is not: there is no built-in geometry to fall back
         # on, because one plate's internal standard does not predict another's.
         self._auto_is_model = None
@@ -1257,7 +1257,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         for name in TRACE_THEMES:
             theme_m.add_radiobutton(
                 label=name, variable=self.theme, value=name, command=self.redraw)
-        view_m.add_cascade(label="Trace colors", menu=theme_m)
+        view_m.add_cascade(label="Trace colours", menu=theme_m)
 
         basecall_m = tk.Menu(self, tearoff=0)
         basecall_m.add_command(label="Base-call selected wells", command=self.basecall_selected)
@@ -1276,7 +1276,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         basecall_m.add_command(label="Remove base calls", command=self.clear_basecalls)
 
         # The picking workflow and the automated one used to share one menu,
-        # with Auto-genotyping buried under a cascade; an operator doing the
+        # with Auto genotyping buried under a cascade; an operator doing the
         # automated pass never found it.  They are two jobs, so they get two
         # top-level menus.
         genotyping_m = tk.Menu(self, tearoff=0)
@@ -1655,7 +1655,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             values=list(TRACE_THEMES))
         self.theme_cb.pack(side=tk.RIGHT, padx=(2, 4))
         self.theme_cb.bind("<<ComboboxSelected>>", lambda e: self.redraw())
-        _lbl = ttk.Label(chan_bar, text="Colors:")
+        _lbl = ttk.Label(chan_bar, text="Colours:")
         _lbl.pack(side=tk.RIGHT, pady=4)
         _lbl._wrap_glue = True
         self._chan_bar = chan_bar
@@ -3284,7 +3284,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     break
                 try:
                     if doc.source == "rsd":
-                        self.status_var.set(f"Base-calling {done + 1}/{total}: "
+                        self.status_var.set(f"Base calling {done + 1}/{total}: "
                                             f"{path.name} ({self.settings.basecaller})…")
                         run_basecall(doc, self._settings_for(doc, self.settings))
                     else:
@@ -4586,7 +4586,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         length = simpledialog.askstring(
             "Internal standard",
             "Fragment length (bp) of the standard — the same for the four\n"
-            "CTC-CE duplex peaks (HOM1/HOM2/HET1/HET2).\n"
+            "CTCE duplex peaks (HOM1/HOM2/HET1/HET2).\n"
             "Leave empty if unknown.",
             parent=self)
         if length is None:
@@ -4675,7 +4675,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         "no standard quartet" for no visible reason.
         """
         win = tk.Toplevel(self)
-        win.title("Auto-genotyping — channel roles")
+        win.title("Auto genotyping — channel roles")
         win.transient(self)
         win.resizable(False, False)
         body = ttk.Frame(win, padding=12)
@@ -4784,7 +4784,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         sa_c = int(self._auto_sample_channel.get())
         if is_c == sa_c:
             messagebox.showerror(
-                "Auto-genotyping — channel roles",
+                "Auto genotyping — channel roles",
                 f"Ch{is_c} is set as both the internal standard and the "
                 "sample.\n\nPick two different channels: the engine locates "
                 "the standard quartet\non one channel and measures the "
@@ -4792,10 +4792,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         for w in self.winfo_children():
             if isinstance(w, tk.Toplevel) and w.title().startswith(
-                    "Auto-genotyping"):
+                    "Auto genotyping"):
                 w.destroy()
         self.status_var.set(
-            f"Auto-genotyping: internal standard Ch{is_c}, sample Ch{sa_c} "
+            f"Auto genotyping: internal standard Ch{is_c}, sample Ch{sa_c} "
             f"({self.base_order_var.get()}).")
 
     def semi_auto_is(self):
@@ -5169,7 +5169,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                            or self._auto_models.get(run)
                            or self._auto_saved_model)
         new_rows = []
-        self.status_var.set(f"Auto-genotyping {len(targets)} wells…")
+        self.status_var.set(f"Auto genotyping {len(targets)} wells…")
         self.update_idletasks()
         for i, path in enumerate(targets, start=1):
             try:
@@ -5209,7 +5209,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     is_model=models.get(path.parent.name),
                     min_het_frac=float(self._auto_min_het_frac.get())))
             if i % 8 == 0 or i == len(targets):
-                self.status_var.set(f"Auto-genotyping… {i}/{len(targets)}")
+                self.status_var.set(f"Auto genotyping… {i}/{len(targets)}")
                 self.update_idletasks()
         # What was measured and called goes to the library as it stands, so
         # the machine-learning export has a labelled row for every well the
@@ -9113,7 +9113,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.status_var.set(f"Saved graph image: {path}")
 
     def save_settings(self):
-        path = self._ask_save("settings", "Save base-calling settings",
+        path = self._ask_save("settings", "Save base calling settings",
                               [("JSON", "*.json")], ext=".json",
                               name=f"limoncello_settings_{datetime.now():%Y%m%d}")
         if not path:
@@ -9125,7 +9125,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             messagebox.showerror("Save settings", f"Could not write file:\n{e}", parent=self)
 
     def load_settings(self):
-        path = filedialog.askopenfilename(parent=self, title="Load base-calling settings",
+        path = filedialog.askopenfilename(parent=self, title="Load base calling settings",
                                           filetypes=[("JSON", "*.json")])
         if not path:
             return

@@ -92,7 +92,7 @@ def test_the_menu_actually_offers_auto_genotyping(app):
     automated one is one click away instead of hidden under a cascade.
     """
     manual = _find_genotyping_menu(app)
-    assert ("cascade", "Auto-genotyping") not in _entries(manual), _entries(manual)
+    assert ("cascade", "Auto genotyping") not in _entries(manual), _entries(manual)
 
     auto = _find_menu_with(app, "Auto-genotype sample window…")
     labels = [lbl for _, lbl in _entries(auto)]

@@ -1,4 +1,4 @@
-# Peak-area methods for MegaBACE CTC-CE traces: accuracy on synthetic data
+# Peak-area methods for MegaBACE CTCE traces: accuracy on synthetic data
 
 **Everything here is measured on SIMULATED traces with known areas.** Real-data
 reproducibility is being tested separately and has to confirm these results

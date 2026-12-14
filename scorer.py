@@ -15,7 +15,7 @@ two kinds of input:
 
 Confidence is a **documented heuristic**, not a calibrated probability: it
 combines how far the allele balance sits from the decision boundary, how well
-the two allele peaks stand out of the noise, and whether a CTC-CE internal
+the two allele peaks stand out of the noise, and whether a CTCE internal
 standard (HOM/HET duplexes) was picked.  See ``CONFIDENCE_NOTE``.
 
 CLI::
@@ -175,7 +175,7 @@ def _duplex_labels(cluster: Iterable) -> List[str]:
 def genotype_call(cluster: List[dict]) -> str:
     """Return one of ``CALLS`` for an allelic cluster.
 
-    Uses the CTC-CE duplex labels when present (any HET peak proves a
+    Uses the CTCE duplex labels when present (any HET peak proves a
     heterozygote), otherwise the minor-allele fraction of the two largest areas.
     """
     labels = _duplex_labels(cluster)
@@ -355,7 +355,7 @@ def well_summary(rows: List[dict]) -> dict:
 
 
 # --------------------------------------------------------------------------- #
-# rs1695 / CTC-CE positions
+# rs1695 / CTCE positions
 # --------------------------------------------------------------------------- #
 # Heterozygosity rests on the *heteroduplex* peaks, not on the ratio of the two
 # homoduplexes.  Heteroduplex only forms when two mismatched strands re-anneal,
