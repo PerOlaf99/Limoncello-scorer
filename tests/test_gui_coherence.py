@@ -98,10 +98,16 @@ def test_esc_and_ctrl_w_close_a_dialog_and_settings_only_hides(app):
     assert not win.winfo_exists()
     app.open_settings()
     app.update()
+    # through the handler, as above: a synthetic key press only arrives when a
+    # window manager has given the dialog focus (not under a bare xvfb)
     ev = SimpleNamespace(widget=app.settings_win, keysym="w")
-    app.settings_win.event_generate("<Escape>")
+    assert app._dialog_close_key(ev) == "break"
     app.update()
     assert app.settings_win.winfo_exists() and app.settings_win.state() == "withdrawn"
+    app.open_settings()                                   # and it opens again
+    app.update()
+    assert app.settings_win.state() == "normal"
+    app.settings_win.withdraw()
     assert app._dialog_close_key(SimpleNamespace(widget=app.file_list, keysym="Escape")) is None
 
 

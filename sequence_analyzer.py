@@ -2299,6 +2299,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         win.geometry("380x620")
         win.minsize(340, 420)
         win.withdraw()
+        # the window's X and Ctrl+W hide it too: destroyed, it could not be
+        # opened again (open_settings only shows this one window)
+        win.protocol("WM_DELETE_WINDOW", win.withdraw)
         self.settings_win = win
 
         frm = ttk.Frame(win)

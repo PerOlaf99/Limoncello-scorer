@@ -22,7 +22,9 @@ import genotyping  # noqa: E402
 import scorer  # noqa: E402
 from sequence_analyzer import LimoncelloAnalyzerApp  # noqa: E402
 
-RUN = Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01")
+RUN = next((p for p in (Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01"),
+                  Path("/run/media/per/NVMe Disk/CTCE data/OY_rs1695_T9_270910Run01"))  # work PC
+      if p.is_dir()), Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01"))
 WELLS = ["A01", "A02", "A03", "A04"]
 
 
@@ -47,7 +49,9 @@ def app(monkeypatch, tmp_path):
         app.docs[str(p.resolve())] = analyzer_core.load_trace(
             p, base_order=app.base_order_var.get())
         app.file_list.insert(tk.END, f"run/{p.name}")
-    app.n_graphs.set(1)
+    # one graph per well: the Graphs box drives the selection (a redraw with
+    # 1 graph narrows the selection to the one well on screen)
+    app.n_graphs.set(len(paths))
     app.selected = paths
     app.files = paths          # the sample window, for the no-selection fallback
     yield app
@@ -335,6 +339,17 @@ def _mark_two(app):
     _run_auto(app)
 
 
+def _combobox(win):
+    """The editor's genotype box, wherever the layout puts it."""
+    for child in win.winfo_children():
+        if isinstance(child, ttk.Combobox):
+            return child
+        found = _combobox(child)
+        if found is not None:
+            return found
+    return None
+
+
 def _all_buttons(win):
     out = []
     for child in win.winfo_children():
@@ -390,7 +405,7 @@ def test_double_click_edits_a_call_and_the_export_writes_the_override(
     win = app._auto_edit_win
     assert win is not None
     # the dialog lists the engine's vocabulary
-    om = win.winfo_children()[1]
+    om = _combobox(win)
     assert isinstance(om, ttk.Combobox)
     win._var.set("no-call")
     win._apply()
@@ -737,7 +752,7 @@ def test_a_real_double_click_on_a_table_cell_opens_its_editor(app):
     assert bbox, "the call cell must be on screen to click it"
     _double_click(tree, _cell_centre(bbox, 0), _cell_centre(bbox, 1))
     assert app._auto_edit_win is not None, "a double-click on call did nothing"
-    assert isinstance(app._auto_edit_win.winfo_children()[1], ttk.Combobox)
+    assert isinstance(_combobox(app._auto_edit_win), ttk.Combobox)
     app._auto_edit_close()
 
     tree.see(iid)

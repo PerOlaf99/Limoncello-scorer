@@ -19,13 +19,17 @@ import tkinter as tk  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 from tkinter import filedialog, messagebox  # noqa: E402
 
-RUN2 = Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01")
+RUN2 = next((p for p in (Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01"),
+                  Path("/run/media/per/NVMe Disk/CTCE data/OY_rs1695_T9_270910Run01"))  # work PC
+      if p.is_dir()), Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01"))
 
 import analyzer_core  # noqa: E402
 import genotyping  # noqa: E402
 from sequence_analyzer import LimoncelloAnalyzerApp  # noqa: E402
 
-RUN = Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01")
+RUN = next((p for p in (Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01"),
+                  Path("/run/media/per/NVMe Disk/CTCE data/OY_rs1695_T9_270910Run01"))  # work PC
+      if p.is_dir()), Path("/media/per/78B0C7DE1FA7081C/OY/OY_rs1695_T9_270910Run01"))
 WELL = RUN / "A01.rsd"
 
 
@@ -84,7 +88,7 @@ def test_status_bar_shows_the_duplex_species_and_mf(app):
 def test_mf_column_of_the_pick_table(app):
     _tag_one_position(app)
     cols = list(app.pick_tree["columns"])
-    assert cols[-1] == "MF", cols
+    assert "MF" in cols and cols[-1] == "call", cols    # the pick's call came after MF
     rows = [app.pick_tree.item(i)["values"] for i in app.pick_tree.get_children()]
     cells = [r[cols.index("MF")] for r in rows if r[cols.index("scan")] == 2205]
     assert cells and cells[0] not in ("", None)

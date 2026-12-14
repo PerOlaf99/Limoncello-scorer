@@ -346,7 +346,7 @@ def test_caps_lock_ctrl_s_saves_the_table_not_the_image(app, monkeypatch):
 def test_save_suggests_a_name_and_remembers_the_folder(app, tmp_path, monkeypatch):
     from tkinter import filedialog
     seen = []
-    target = tmp_path / "out" / "x.xlsx"
+    target = tmp_path / "out" / "x.json"   # .xlsx needs openpyxl (not on every PC)
     target.parent.mkdir()
     monkeypatch.setattr(filedialog, "asksaveasfilename",
                         lambda **k: seen.append(k) or str(target))
@@ -356,5 +356,5 @@ def test_save_suggests_a_name_and_remembers_the_folder(app, tmp_path, monkeypatc
     assert kw["initialfile"].startswith(f"{RUN}_genotypes_") and kw["initialfile"].endswith(".csv")
     app._ask_save("genotypes", "t", app._table_types())
     kw = seen[-1]
-    assert kw["initialdir"] == str(target.parent) and kw["defaultextension"] == ".xlsx"
-    assert kw["filetypes"][0][1] == "*.xlsx"
+    assert kw["initialdir"] == str(target.parent) and kw["defaultextension"] == ".json"
+    assert kw["filetypes"][0][1] == "*.json"
