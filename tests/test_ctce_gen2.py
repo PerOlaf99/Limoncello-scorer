@@ -179,3 +179,13 @@ def test_review_run_refuses_a_run_without_standard(monkeypatch):
     monkeypatch.setattr(G, "standard_from_card", lambda folder: (None, "no internal standard: blue only"))
     pm, res, why = G.review_run("x")
     assert pm is None and res == {} and "blue only" in why
+
+
+def test_std_in_the_run_name_overrides_a_missed_standard(monkeypatch):
+    import optics_card as OC
+    monkeypatch.setattr(OC, "load", lambda folder, recompute=False:
+                        {"measured": {"laser": "green and blue", "standard_channel": None}})
+    assert G.standard_from_card("Testis5_3D_S14_P2F1_STD_220115Run01")[0] == [3, 4]
+    assert G.standard_from_card("Testis5_3D_S1_P2F1_140115Run01")[0] is None
+    monkeypatch.setattr(OC, "load", lambda folder, recompute=False: {"measured": {"laser": "blue only"}})
+    assert G.standard_from_card("X_STD_Run01")[0] is None        # no green laser: nothing to see

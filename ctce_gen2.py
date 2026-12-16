@@ -791,6 +791,11 @@ def standard_from_card(folder) -> Tuple[Optional[List[int]], str]:
     if laser in ("blue only", "green laser off"):
         return None, f"no internal standard: {laser}"
     if not ch:
+        # a standard co-eluting with the sample (made from a mutant sample)
+        # shows few clean Ch3/Ch4-only peaks, so the card can miss it; the
+        # run's name saying STD, with the green laser on, is reason to look
+        if re.search(r"(?:^|_)STD(?:_|$|Run)", Path(str(folder)).name, re.I):
+            return [3, 4], ""
         return None, "no internal standard on this run (optics card)"
     return [3, 4], ""
 
