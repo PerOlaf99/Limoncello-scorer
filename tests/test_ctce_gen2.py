@@ -1,0 +1,147 @@
+"""Gen-2 CTCE engine: the internal standard as a ruler (synthetic plates)."""
+import numpy as np
+import pytest
+
+import ctce_gen2 as G
+
+OPTICS = {"application": "Genotyping", "chemistry": "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+          "laser_mode": "Green And Blue", "beamsplitters": ["540DRLP", "570DRLP"],
+          "dyes": ["ET-ROX", "FAM", "NED", "HEX"], "bases": ["", "", "", ""],
+          "filters": ["610DF20", "520DF20", "580DF20", "555DF20"]}
+
+BANDS = [2200.0, 2260.0, 2440.0, 2550.0]   # standard, at capillary speed 1
+DYE = -11.0                                 # the sample runs this far ahead of its band
+N = 3600
+
+
+def _g(x, c, h, w):
+    return h * np.exp(-0.5 * ((x - c) / w) ** 2)
+
+
+def _well(species, rng, b, c, novel=None, primer=True):
+    """species: share of [mut homo (S1), wt (S2), het1 (S3), het2 (S4)];
+    capillary: x = c + b * u."""
+    x = np.arange(N, dtype=float)
+    pos = lambda u: c + b * u                                       # noqa: E731
+    sample = np.zeros(N)
+    total = 400000.0
+    for share, u in zip(species, BANDS):
+        if share > 0:
+            area = total * share
+            h = area / (5 * np.sqrt(2 * np.pi))
+            sample += _g(x, pos(u + DYE), h, 5) + _g(x, pos(u + DYE) + 16, 0.25 * h, 5)  # + stutter
+    if novel is not None:                                # a variant the standard lacks
+        u, share = novel
+        sample += _g(x, pos(u + DYE), total * share / (5 * np.sqrt(2 * np.pi)), 5)
+    if primer:
+        sample += _g(x, pos(2120) + rng.normal(0, 15), 8000, 14)    # wide, does not melt
+    std = sum(_g(x, pos(u), 2500, 4) + _g(x, pos(u) + 15, 900, 4) for u in BANDS)
+    A = np.zeros((N, 4))
+    A[:, 1] = sample + 0.02 * std
+    A[:, 0] = 0.2 * sample
+    A[:, 2] = std + 0.005 * sample
+    A[:, 3] = 0.5 * std + 0.01 * sample
+    A += rng.normal(0, 8, A.shape)
+    raw = A[:, 1].copy()
+    return dict(raw=raw, A=A, ys=A[:, 1].copy(), col=1, optics=OPTICS, path="")
+
+
+GENOTYPES = {
+    "wt": [0, 1, 0, 0],
+    "hom": [1, 0, 0, 0],
+    "het": [0.25, 0.25, 0.25, 0.25],
+    "low": [0.01, 0.81, 0.09, 0.09],          # 10 % mutant allele by mass action
+}
+
+
+def _plate(seed=1, layout=None, novel_wells=()):
+    rng = np.random.default_rng(seed)
+    layout = layout or (["wt"] * 40 + ["het"] * 30 + ["hom"] * 10 + ["low"] * 16)
+    T = {}
+    for i, gt in enumerate(layout):
+        w = f"{'ABCDEFGH'[i // 12]}{i % 12 + 1:02d}"
+        b = rng.uniform(0.94, 1.08)
+        c = rng.uniform(-60, 60) + 2200 * (1 - b)        # stretch about the bands
+        nov = (2330.0, 0.3) if w in novel_wells else None
+        T[w] = _well(GENOTYPES[gt], rng, b, c, novel=nov)
+        T[w]["_gt"] = gt
+    return T
+
+
+@pytest.fixture(scope="module")
+def plate():
+    T = _plate(novel_wells=("H05",))
+    pm = G.plate_model(T, [3, 4])
+    tots = [t["_g2"]["total"] for t in T.values() if t["_g2"].get("ok")]
+    calls = {w: G.well_call(t["_g2"], pm, float(np.median(tots))) for w, t in T.items()}
+    return T, pm, calls
+
+
+def test_mapping_is_piecewise_linear_and_invertible():
+    m = G.Mapping(np.array([100.0, 200.0, 400.0]), np.array([1000.0, 1100.0, 1300.0]))
+    xs = np.array([50.0, 150.0, 300.0, 500.0])
+    assert np.allclose(m(xs), [950, 1050, 1200, 1400])
+    assert np.allclose(m.inverse(m(xs)), xs)
+
+
+def test_ruler_finds_the_bands_and_the_dye_offset(plate):
+    T, pm, _ = plate
+    assert len(pm.bands) == 4
+    gaps = np.diff(pm.bands)
+    assert np.allclose(gaps / gaps.sum(), np.diff(BANDS) / np.ptp(BANDS), atol=0.02)
+    assert pm.dye_shift == pytest.approx(DYE, abs=2.5)
+    assert len(pm.maps) >= 90
+
+
+def test_species_coelute_and_roles_follow_the_plate(plate):
+    T, pm, _ = plate
+    named = [sp for sp in pm.species if sp["band"] is not None]
+    assert [sp["band"] for sp in named] == [1, 2, 3, 4]
+    kinds = {sp["band"]: sp["kind"] for sp in named}
+    assert kinds == {1: "homo", 2: "wt", 3: "hetero", 4: "hetero"}
+
+
+def test_calls_and_fractions(plate):
+    T, pm, calls = plate
+    want = {"wt": "wild type", "hom": "homozygous mutant", "het": "mutant", "low": "mutant"}
+    wrong = [(w, T[w]["_gt"], calls[w]["call"]) for w in T
+             if w != "H05" and calls[w]["call"] != want[T[w]["_gt"]]]
+    assert not wrong
+    het = [calls[w]["fraction"] for w in T if T[w]["_gt"] == "het"]
+    low = [calls[w]["fraction"] for w in T if T[w]["_gt"] == "low" and w != "H05"]
+    assert np.median(het) == pytest.approx(0.5, abs=0.05)
+    assert np.median(low) == pytest.approx(0.10, abs=0.04)
+
+
+def test_a_variant_the_standard_lacks_is_novel(plate):
+    T, pm, calls = plate
+    # one well is too few to make a plate species; a plate with several is
+    T2 = _plate(seed=2, novel_wells=("A01", "A02", "A03", "A04", "B01"))
+    pm2 = G.plate_model(T2, [3, 4])
+    nov = [sp for sp in pm2.species if sp["band"] is None]
+    # its place between the flanking bands, as the papers measure it
+    want = (2330.0 - BANDS[1]) / (BANDS[2] - BANDS[1])
+    assert len(nov) == 1 and nov[0]["name"].startswith("novel S2+")
+    assert float(nov[0]["name"].split("+")[1]) == pytest.approx(want, abs=0.03)
+    tots = [t["_g2"]["total"] for t in T2.values() if t["_g2"].get("ok")]
+    c = G.well_call(T2["A01"]["_g2"], pm2, float(np.median(tots)))
+    assert c["call"] == "novel variant"
+
+
+def test_stutter_and_primer_are_not_species(plate):
+    T, pm, _ = plate
+    # four duplexes only: no species for the stutter behind each, none for the
+    # wide primer peak, none for the single well with a novel variant
+    assert len(pm.species) == 4
+    us = [sp["u"] for sp in pm.species]
+    assert all(np.diff(us) > 30)
+
+
+def test_no_standard_on_the_card_means_no_call(monkeypatch):
+    import optics_card as OC
+    monkeypatch.setattr(OC, "load", lambda folder, recompute=False: {"measured": {"laser": "blue only"}})
+    chs, why = G.standard_from_card("x")
+    assert chs is None and "blue only" in why
+    monkeypatch.setattr(OC, "load", lambda folder, recompute=False:
+                        {"measured": {"laser": "green and blue", "standard_channel": 4}})
+    assert G.standard_from_card("x")[0] == [3, 4]
