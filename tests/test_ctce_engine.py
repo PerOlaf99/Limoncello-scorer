@@ -170,3 +170,23 @@ def test_ladder_found_and_marked():
     assert st["ladder"]
     assert E.classify_peak(T["A01"], st, 801) == "ladder"
     assert E.classify_peak(T["A01"], st, 1200) is None
+
+
+# --------------------------------------------------------------------------- #
+# retraining on review verdicts
+# --------------------------------------------------------------------------- #
+def test_review_labels_and_rows():
+    import ctce_retrain as RT
+    feats = {k: 0.1 for k in E.FEATURES}
+    het = [dict(duplex="wt/wt"), dict(duplex="wt/A")]
+    wt = [dict(duplex="wt/wt")]
+    runs = [{"run": "R1", "wells": {
+        "A01": {"ctce_review": dict(verdict="correct", engine=dict(peaks=het, features=feats, call="mutant"))},
+        "A02": {"ctce_review": dict(verdict="wrong", peaks=wt, engine=dict(peaks=het, features=feats, call="mutant"))},
+        "A03": {"ctce_review": dict(verdict="bad_pcr", engine=dict(peaks=wt, features=feats))},
+        "A04": {"ctce_review": dict(verdict="correct", engine=dict(peaks=wt, features={}, call="wild type"))},
+        "A05": {"marks": [1, 2]}}}]
+    rows = RT.reviewed_rows(runs)
+    assert [(r["well"], r["y"]) for r in rows] == [("A01", 1), ("A02", 0)]
+    assert len(rows[0]["x"]) == len(E.FEATURES)
+    assert RT.label_of(dict(verdict="unsure")) is None

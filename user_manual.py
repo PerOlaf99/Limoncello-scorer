@@ -257,6 +257,7 @@ Areas and fractions
 • Auto genotyping ▸ Library contents… — which runs in the library/ folder have standard marks and calls.
 • Auto genotyping ▸ Export library for ML… — every stored call and correction as training rows (see MARK_LIBRARY.md).
 • Auto genotyping ▸ CTCE analysis… — cycling temperature capillary electrophoresis (see the section CTCE analysis).
+• Auto genotyping ▸ CTCE review (mutation engine)… — the trained mutation engine scores whole runs, and you confirm or correct it well by well (see the section CTCE review).
 Marks, calls and learned standards are kept in the library/ folder beside the program, so a restart does not lose a marked plate."""),
 
     ("CTCE analysis", """\
@@ -312,6 +313,39 @@ Auto genotyping ▸ CTCE analysis… finds the peaks of interest of a plate and 
 • **Double-click a well** (or Show well): its runs are overlaid, lined up as the analysis did, with the peaks marked — red ▼ species / peaks of interest (Homo1 … or P1, P2 … when picked), orange ▽ the rest of the block (stutter), grey ○ static.
 """),
 
+    ("CTCE review (mutation engine)", """\
+Auto genotyping ▸ CTCE review (mutation engine)… opens the selected runs in a review window: one screen, one well. The mutation engine (trained on the 96-tumour and SIDS plates) finds the main wild-type peak in the sample channel and calls each well **mutant**, **uncertain**, **wild type** or **no product**, with a probability and the peaks it saw named as duplexes (wild type, mutant homoduplex, heteroduplexes) with their areas.
+• **The sample is always physical Ch2 (FAM).** Channels are shown as physical channels with their dye and filter (e.g. "Ch2 FAM 520DF20"), never as base letters: which base a channel stands for depends on the chemistry (ET terminators, ET primers, genotyping dye sets).
+• The window: the plate map (fill = engine call, green ring = reviewed), the well's call, optics and peaks on the left; the trace on the right — upper panel the whole region, lower panel magnified in height.
+```
+  Enter       Correct     the engine's peaks and call are right
+  W           Wrong       the engine's peaks are cleared: click the right
+                          peaks (each click snaps to the apex), then Enter;
+                          Backspace removes the last click, right-click the
+                          nearest one, Esc cancels
+  B           No product / bad PCR
+  U           Can't tell
+  ← →         previous / next well
+```
+• Every verdict is saved at once in the library/ folder with the engine's answer beside it, so the engine can be retrained on what you confirmed and on how it erred. A note can be added to each well.
+• **Zoom.** Mouse wheel: zoom in time around the cursor. Shift+wheel (or Ctrl+wheel, or the + / − keys): the lower panel's height, from 0.5 to 120 % of the main peak (its y-axis says which). 0 or **Reset view**: back to the default. The buttons Height + / Height − / Narrower / Wider do the same, and the toolbar under the graphs gives box zoom, pan and back/forward. The view is kept from well to well, so a plate can be stepped through at the same magnification.
+• **Peaks that are not sample** are marked × with their kind and left out of the call. Each peak's colour over the four channels is compared with the run's own FAM signature (measured on the run itself):
+```
+  ladder    a Ch2 peak under an ET-ROX ladder peak (Ch1 far taller than
+            FAM's own bleed into Ch1); the ladder's FAM donor puts 20-35 %
+            of each ladder peak into Ch2
+  spike     at most 3 scans wide and the wrong colour (dust, bubbles,
+            current spikes)
+  dye ChK   another dye's measured leak into Ch2 explains the whole peak
+            (e.g. a strong internal standard); a sample peak merely sitting
+            on the standard is kept
+```
+  A peak you click that looks like one of these is labelled with a question mark and a warning; your click still counts.
+• A clipped main peak is rebuilt from the channel FAM bleeds into most, never lower than its clipped height; the info panel says so.
+• **Optics card…** (button) shows what the instrument's optics were for the run (see Comments ▸ Optics card…), and warnings such as a green laser that was off.
+• **Save table…** writes the calls and verdicts of the run as CSV.
+• Retraining: the program ctce_retrain.py (run it from a terminal: python3 ctce_retrain.py) turns your verdicts Correct and Wrong into training examples, refits the engine with them, compares old and new on each reviewed run left out in turn, and writes models/ctce_reviewed.npz. The engine keeps using models/ctce_gen1.npz until you copy the new model over it. Reviews from several runs make the comparison meaningful."""),
+
     ("Fragment-length sizing", """\
 Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp against a ladder run in its own channel, as Genetic Profiler does. It is a different analysis from peak picking and CTCE genotyping.
 • Dye overlap: every dye also shows up in its neighbours' channels (on MegaBACE plates HEX reads at 56–109 % in the NED channel), which leaves pull-up copies of strong peaks. Sizing removes it first with a spectral overlap matrix — the run's own Genetic Profiler calibration (xtm/xtalk.tdb) or one measured from the plate's single-dye matrix-standard wells, found automatically. Choose with Fragment analysis ▸ Dye-overlap correction; Fragment analysis ▸ Dye-overlap matrix of this run… shows the matrix, where it came from, the dye on each channel, and how well it works: the crosstalk left on the run's clean single-dye peaks with and without it.
@@ -334,6 +368,7 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
     ("Comments and run info", """\
 • Comments ▸ Dye order of this run… — fix the dye order for the run of the selected well (Automatic = what its files declare, else the general setting). Its traces are reloaded at once.
 • Comments ▸ Run comments… — the comment typed on the instrument when the run was started (read from the run's files), and your own note for the run, kept in the run folder as limoncello-run-note.txt (the data files are not touched). Both are shown under the graphs and in Run info.
+• Comments ▸ Optics card… — the measured optics of the run of the selected well. The MegaBACE filters and beamsplitters are changed by hand and the run file only records what the run settings said, so the card measures them from the data: how much FAM leaks from Ch2 into the other channels (its fingerprint), which known filter group that matches, whether the green laser was on, off, or switched on mid-run (Ch3/Ch4 dark, then a lasting step), which channel holds the internal standard and its likely dye (ROX, TAMRA, ATTO532), and whether there is an ET-ROX ladder. Each finding can be confirmed or corrected in the card and is kept in library/optics/; Measure again redoes the measurement. Run info lists the card too.
 • Comments ▸ Run info… — what the file says about the run: well, scan count, run time, dye order, caller, per-channel signal, current; for .rsd also plate ID, machine, method, laser, filters, dye per channel, and the run conditions (voltage, injection, temperature, PMT). A “Dye order note” appears when the file's dye order differs from the one in use — the first thing to check when traces look channel-swapped. “Temperature cycling” says whether the run was CTCE: a cycled capillary temperature makes the current ripple (every ~100–300 scans, often only in the first part of the run), while a run at one temperature (sequencing, CDCE) only declines in steps — so a CTCE run is recognised even when nothing in its name or comment says so."""),
 
     ("Files and export", """\
