@@ -61,6 +61,8 @@ NO_PRODUCT_FRAC = 0.10             # main peak below this x run median = no prod
 SAT = 60000                        # raw counts: saturated
 Z_SIG = 5.0                        # robust z for "unusual for this run"
 BG_WIN = 31                        # running-median background window (scans)
+SPIKE_FWHM = 3                     # a peak this narrow (scans) with the wrong colour: a spike
+LADDER_REACH = 3                   # a sample-channel peak this close to a ladder peak is ladder
 
 FEATURES = ["main_rel", "H_rel", "sat", "n_sig", "zmax_before", "zmax_after", "hmax_before",
             "hmax_after", "extra_frac", "pair_ratio_off", "pair_ratio_h", "pair_min_h", "shape_dev",
@@ -180,7 +182,11 @@ def prepare_run(T: Dict[str, Dict[str, Any]], col=SIG, avoid=None) -> Dict[str, 
         m = t["m"]
         t["sat"] = bool(t["raw"][max(0, m - 3):m + 4].max() >= SAT)
         t["xc"], t["xk"] = xc, xk
-        if t["sat"] and xc is not None:
+        rebuilt = t["sat"] and xc is not None and float(t["A"][m, xc]) * xk > t["h"]
+        t["rebuilt"] = bool(rebuilt)
+        if rebuilt:
+            # a clipped peak is at least as tall as what is left of it; a
+            # bleed channel that is itself clipped or empty cannot rebuild it
             x = t["A"][:, xc]
             t["H"] = float(x[m] * xk)
             w = fwhm(x, m)
@@ -199,6 +205,11 @@ def prepare_run(T: Dict[str, Dict[str, Any]], col=SIG, avoid=None) -> Dict[str, 
         t["prof"] = p
         t["res"] = p - median_filter(p, size=BG_WIN, mode="nearest")
     st = dict(hmed=hmed, Hmed=Hmed, xc=xc, xk=xk, nop=nop, R=None)
+    st["fam"] = fam_colour(T, col)
+    st["bleed_in"] = dye_bleed(T, col)
+    st["ladder"] = find_ladder(T, st["fam"], col)
+    for t in T.values():            # operator clicks are classified with the run's colours too
+        t["_st"] = st
     if len(W) >= 12:
         R = np.array([T[w]["res"] for w in W])
         P = np.array([T[w]["prof"] for w in W])
@@ -207,6 +218,130 @@ def prepare_run(T: Dict[str, Dict[str, Any]], col=SIG, avoid=None) -> Dict[str, 
         st["sc"] = maximum_filter1d(1.4826 * np.median(np.abs(R - np.median(R, 0)), 0), 7) + 1e-4
         st["pmed"] = np.median(P, 0)
     return st
+
+
+# --------------------------------------------------------------------------- #
+# colour: telling sample (FAM) peaks from ladder, spikes and other dyes
+# --------------------------------------------------------------------------- #
+def fam_colour(T, col=SIG) -> List[float]:
+    """The sample's own colour on this run: each channel's height per unit of
+    the sample channel, as the lower envelope over the scans where the sample
+    channel dominates (see :mod:`optics_fingerprint`) -- an internal standard
+    or a ladder next to a sample peak only ever adds to another channel, so
+    the low end is the sample's own bleed.  Median over wells."""
+    r = []
+    for t in T.values():
+        A, raw = t["A"], t["raw"]
+        y = A[:, col]
+        ok = raw < 0.9 * SAT
+        if not ok.any() or y[ok].max() <= 0:
+            continue
+        sel = ok & (y >= 0.3 * y[ok].max()) & (y >= 1000) & (np.argmax(A, axis=1) == col)
+        if sel.sum() < 5:
+            continue
+        r.append([float(np.percentile(A[sel, k] / y[sel], 10)) if k != col else 1.0
+                  for k in range(A.shape[1])])
+    if len(r) < 5:
+        return [float("nan")] * 4
+    return [float(v) for v in np.median(np.clip(r, 0, None), 0)]
+
+
+def dye_bleed(T, col=SIG) -> List[float]:
+    """For every other channel K: how much a dye read in K shows in the sample
+    channel (lower envelope of Ch2/ChK over the scans where K dominates;
+    median over wells).  nan where no dye dominates K on this run."""
+    out = []
+    for k in range(4):
+        if k == col:
+            out.append(1.0)
+            continue
+        r = []
+        for t in T.values():
+            A, raw = t["A"], t["raw"]
+            yk = A[:, k]
+            ok = raw < 0.9 * SAT
+            if not ok.any() or yk[ok].max() <= 0:
+                continue
+            sel = ok & (yk >= 0.3 * yk[ok].max()) & (yk >= 500) & (np.argmax(A, axis=1) == k)
+            if sel.sum() >= 5:
+                r.append(float(np.percentile(np.clip(A[sel, col], 0, None) / yk[sel], 10)))
+        out.append(float(np.median(r)) if len(r) >= 5 else float("nan"))
+    return out
+
+
+def _noise(y):
+    return 1.4826 * float(np.median(np.abs(np.diff(y)))) + 1e-9
+
+
+def find_ladder(T, fam, col=SIG) -> bool:
+    """Mark each well's ladder peaks (``t["ladder"]``: scans) and say whether
+    the run carries an ET-ROX ladder in Ch1.  A ladder peak is a Ch1 peak far
+    taller, relative to Ch2, than the sample's own bleed into Ch1 (an ET-ROX
+    peak puts only 20-35 % of its height into Ch2; FAM puts 2-60 % into Ch1
+    depending on the optics).  The run has a ladder when at least half its
+    wells show three or more."""
+    if col == 0:
+        return False
+    f1 = fam[0] if np.isfinite(fam[0]) else 0.2
+    thr = max(1.0, 3.0 * f1)
+    n_with = 0
+    for t in T.values():
+        y1, y2 = t["A"][:, 0], t["A"][:, col]
+        nz = _noise(y1)
+        pk, _ = find_peaks(y1, height=max(300.0, 8 * nz), prominence=max(150.0, 5 * nz), distance=6)
+        lad = [int(p) for p in pk if y1[p] >= thr * max(y2[max(0, p - 2):p + 3].max(), 1.0)]
+        t["ladder"] = lad
+        n_with += len(lad) >= 3
+    has = n_with >= 0.5 * max(len(T), 1)
+    if not has:
+        for t in T.values():
+            t["ladder"] = []
+    return bool(has)
+
+
+def classify_peak(t, st, q, col=SIG) -> Optional[str]:
+    """None for a peak with the sample's colour; else what it is: "ladder"
+    (under an ET-ROX ladder peak), "spike" (a few scans wide and the wrong
+    colour -- a particle, dust, a bubble) or "dye ChK" (another dye shows in
+    channel K: an internal standard's bleed, say)."""
+    A = t["A"]
+    q = int(q)
+    if not 0 <= q < len(A):
+        return None
+    if any(abs(q - s) <= LADDER_REACH for s in t.get("ladder") or []):
+        return "ladder"
+    fam = st.get("fam") or [float("nan")] * 4
+    h = float(A[q, col])
+    if h <= 0:
+        return None
+    lo, hi = max(0, q - 2), min(len(A), q + 3)
+    wrong = None
+    for k in range(A.shape[1]):
+        if k == col:
+            continue
+        f = fam[k] if k < len(fam) and np.isfinite(fam[k]) else None
+        if f is None:
+            continue
+        other = float(A[lo:hi, k].max())
+        excess = other - f * h
+        if (other > max(3.0 * f * h, (f + 0.05) * h)
+                and excess > max(50.0, 5 * _noise(A[:, k]))):
+            if wrong is None or excess > wrong[1]:
+                wrong = (k, excess)
+    if wrong is None:
+        return None
+    # width on the unsmoothed signal: smoothing blurs a 2-scan spike to 5
+    yr = A[:, col]
+    if fwhm(yr - np.minimum(yr, 0), q) <= SPIKE_FWHM:
+        return "spike"
+    # another dye is there; it is that dye only if its own bleed into the
+    # sample channel explains the whole peak -- a sample peak sitting on an
+    # internal standard's region is still a sample peak
+    k = wrong[0]
+    b = (st.get("bleed_in") or [float("nan")] * 4)[k]
+    if np.isfinite(b) and h <= 3.0 * b * float(A[lo:hi, k].max()):
+        return f"dye Ch{k + 1}"
+    return None
 
 
 def well_features(w, t, st, col=SIG):
@@ -221,7 +356,7 @@ def well_features(w, t, st, col=SIG):
     z = (t["res"] - st["med"]) / st["sc"]
     res = t["res"]
     pk, _ = find_peaks(res, distance=4)
-    sig = []
+    sig, art = [], []
     for i in pk:
         o = OFF[i]
         if abs(o) < 8 or z[i] < Z_SIG or res[i] < 0.005:
@@ -235,6 +370,10 @@ def well_features(w, t, st, col=SIG):
         a = float(t["A"][max(0, q - wd):q + wd + 1, col].sum())
         rw = fwhm(res - np.minimum(res, 0), int(i))
         ra = float(np.clip(res[max(0, i - rw):i + rw + 1], 0, None).sum())
+        kind = classify_peak(t, st, q, col)
+        if kind:                    # not sample: kept as a mark, not as a peak
+            art.append(dict(scan=int(q), offset=int(o), kind=kind, z=round(float(z[i]), 1)))
+            continue
         sig.append((int(o), float(z[i]), float(res[i]), a, ra, rw))
     before = [s for s in sig if s[0] < 0]
     after = [s for s in sig if s[0] > 0]
@@ -275,6 +414,7 @@ def well_features(w, t, st, col=SIG):
     core = (OFF >= -30) & (OFF <= 30)
     f["shape_dev"] = float(np.abs(t["prof"][core] - st["pmed"][core]).sum())
     f["offsets"] = " ".join(str(s[0]) for s in sig)
+    f["_artefacts"] = art
     return f, sig
 
 
@@ -453,6 +593,7 @@ def score_run(folder, model="default", col=SIG, T=None) -> Dict[str, Dict[str, A
                    call=_call(p, nop), main_scan=int(t["m"]), saturated=bool(t["sat"]),
                    features={k: f.get(k) for k in FEATURES + ["no_product", "offsets"]},
                    peaks=[], unusual=[], warnings=[], notes=[], fraction=None, fractions={},
+                   artefacts=list(f.get("_artefacts") or []),
                    channel=MC.channel_label(t["optics"], col + 1) if t.get("optics") else f"Ch{col + 1}",
                    _trace=t)
         if nop:
@@ -490,10 +631,16 @@ def score_run(folder, model="default", col=SIG, T=None) -> Dict[str, Dict[str, A
         res["notes"] = []
         if t["sat"]:
             res["notes"].append(f"main peak saturated: height and area rebuilt from Ch{t['xc'] + 1}"
-                                if t.get("xc") is not None else "main peak saturated (not repaired)")
+                                if t.get("rebuilt") else "main peak saturated (not repaired)")
         res["warnings"] += D.checks(peaks, ft)
         if len(peaks) > 1 and float(f.get("share_min") or 0) >= 0.25:
             res["warnings"].append("pattern common on this run (shared, not somatic?)")
+        if res["artefacts"]:
+            kinds = {}
+            for a in res["artefacts"]:
+                kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
+            res["notes"].append("not sample, left out: " + ", ".join(
+                f"{n} {k}" for k, n in sorted(kinds.items())))
         out[w] = res
     return out
 
@@ -502,6 +649,12 @@ def peaks_from_scans(t, scans, col=SIG, fixed=None):
     """Measure and name the peaks an operator clicked.  *fixed*: {scan:
     role} the operator chose for some of them (scans as clicked)."""
     peaks = [measure_peak(t, snap(t, s), col) for s in scans]
+    st = t.get("_st")
+    if st is not None:
+        for p in peaks:
+            kind = classify_peak(t, st, p["scan"], col)
+            if kind:
+                p["artefact"] = kind
     seen, uniq = set(), []
     for p in peaks:
         if p["scan"] not in seen:
@@ -514,5 +667,6 @@ def peaks_from_scans(t, scans, col=SIG, fixed=None):
 def storable(result) -> Dict[str, Any]:
     """The engine's answer for one well, without the trace."""
     keep = ("engine", "model", "channel", "p_mutant", "call", "fraction", "main_scan", "saturated",
-            "no_product", "peaks", "unusual", "warnings", "notes", "fractions", "features")
+            "no_product", "peaks", "unusual", "artefacts", "warnings", "notes", "fractions",
+            "features")
     return {k: result.get(k) for k in keep}

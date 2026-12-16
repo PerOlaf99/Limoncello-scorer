@@ -13,6 +13,15 @@ heteroduplexes) and their areas.  For each well:
     U       Can't tell
     ← →     previous / next well
 
+View: mouse wheel zooms in time around the cursor, Shift+wheel (or + / −)
+changes the lower panel's height, 0 resets; the toolbar gives box zoom and
+pan.  The view is kept from well to well.
+
+Peaks that are not sample are marked × and left out by the engine: "ladder"
+(under an ET-ROX ladder peak), "spike" (a few scans wide, wrong colour) and
+"dye ChK" (another dye's bleed explains it).  A clicked peak like that is
+labelled with a question mark.
+
 Every verdict is saved at once in the mark library (``library/<run>.json``,
 key ``ctce_review`` of the well): the engine's own answer (version, peaks,
 areas, probability) beside the operator's verdict and corrected peaks, so a
@@ -42,6 +51,9 @@ KEY = "ctce_review"
 DUPLEX_COLOR = {"wt/wt": "#0b4f8a", "A/A": "#7a0d1a", "wt/A": "#c1121f",
                 "B/B": "#4a1a7a", "wt/B": "#7b2cbf", "A/B": "#b5651d"}
 USER_COLOR = "#1b7f3b"
+ARTEFACT_COLOR = "#7d6b00"         # ladder / spike / other dye: marked, not sample
+X_VIEW = (-120, 420)               # default scans shown around the main peak
+ZOOM_PCT = 15.0                    # default height of the lower panel, % of the main peak
 CALL_COLOR = {"mutant": "#c1121f", "uncertain": "#ef8a17", "wild type": "#d9dce1",
               "no product": "#3a3f47", "?": "#d9dce1"}
 VERDICT_TEXT = {"correct": "Correct", "wrong": "Wrong — corrected", "bad_pcr": "No product / bad PCR",
@@ -68,6 +80,10 @@ class ReviewWindow(tk.Toplevel):
         self.title("CTCE review")
         self.geometry("1360x820")
         self.runs = [Path(r) for r in runs]
+        # the view: scans shown around the main peak, and the lower panel's
+        # height as % of the main peak -- kept when moving between wells
+        self.x_off = list(X_VIEW)
+        self.zoom_pct = ZOOM_PCT
         self.optics = {}                 # run name -> optics card (optics_card)
         self._lib_cache: Dict[str, Dict[str, Any]] = {}
         self._library_wells = library_wells or self._own_library
@@ -185,6 +201,23 @@ class ReviewWindow(tk.Toplevel):
         self.canvas = FigureCanvasTkAgg(self.fig, master=right)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.canvas.mpl_connect("button_press_event", self._plot_click)
+        self.canvas.mpl_connect("scroll_event", self._scroll)
+        view = ttk.Frame(right)
+        view.pack(fill=tk.X)
+        from matplotlib.backends.backend_tkagg import NavigationToolbar2Tk
+        tb = NavigationToolbar2Tk(self.canvas, view, pack_toolbar=False)
+        tb.update()
+        tb.pack(side=tk.LEFT)
+        view2 = ttk.Frame(right)             # zoom buttons on their own row
+        view2.pack(fill=tk.X)
+        for text, cmd in (("Height +", lambda: self.zoom_height(1 / 1.5)),
+                          ("Height −", lambda: self.zoom_height(1.5)),
+                          ("Narrower", lambda: self.zoom_time(1 / 1.4)),
+                          ("Wider", lambda: self.zoom_time(1.4)),
+                          ("Reset view", self.reset_view)):
+            ttk.Button(view2, text=text, command=cmd).pack(side=tk.LEFT, padx=2)
+        ttk.Label(view2, foreground="#5b616b", text=(
+            "wheel: zoom in time · Shift+wheel: height · + / − / 0 keys")).pack(side=tk.LEFT, padx=8)
         self.mode_lbl = tk.Label(right, text="", anchor="w", font=("TkDefaultFont", 11, "bold"),
                                  fg=USER_COLOR)
         self.mode_lbl.pack(fill=tk.X)
@@ -292,9 +325,12 @@ class ReviewWindow(tk.Toplevel):
         t = r["_trace"]
         ys = t["ys"]
         m = r["main_scan"]
-        lo, hi = max(0, m - 120), min(len(ys), m + 420)
+        lo, hi = max(0, m + int(self.x_off[0])), min(len(ys), m + int(self.x_off[1]))
+        if hi - lo < 10:
+            lo, hi = max(0, m - 120), min(len(ys), m + 420)
         x = np.arange(lo, hi)
         H = float(t.get("H") or ys[m])
+        top_z = max(self.zoom_pct / 100.0 * H, 1.0)
         for ax in (self.ax_full, self.ax_zoom):
             ax.clear()
             ax.grid(alpha=0.25)
@@ -308,15 +344,25 @@ class ReviewWindow(tk.Toplevel):
         for ax in (self.ax_full, self.ax_zoom):
             ax.plot(x, ys[lo:hi], color="#10131a", lw=1.1)
         self.ax_full.set_ylim(min(0, ys[lo:hi].min()), max(ys[lo:hi].max(), 1) * 1.15)
-        self.ax_zoom.set_ylim(-0.01 * H, 0.15 * H)
+        self.ax_zoom.set_ylim(-0.07 * top_z, top_z)
+        self.ax_zoom.set_xlim(lo, hi)
         self.ax_full.set_title(f"{self.run}   {self.well}", loc="left", fontsize=11)
         self.ax_zoom.set_xlabel("scan")
-        self.ax_zoom.set_ylabel("zoom: 0–15 % of main")
+        self.ax_zoom.set_ylabel(f"zoom: 0–{self.zoom_pct:g} % of main")
+        # not sample: ladder peaks, spikes, another dye's bleed -- marked, not counted
+        for a in r.get("artefacts") or []:
+            s_ = int(a["scan"])
+            if lo <= s_ < hi:
+                for ax, cap in ((self.ax_full, None), (self.ax_zoom, top_z)):
+                    yv = float(ys[s_]) if cap is None else min(float(ys[s_]), 0.95 * cap)
+                    ax.plot([s_], [yv], marker="x", ms=8, mew=2, color=ARTEFACT_COLOR, zorder=5)
+                    ax.annotate(a["kind"], (s_, yv), xytext=(0, -13), textcoords="offset points",
+                                ha="center", fontsize=7, color=ARTEFACT_COLOR, zorder=6)
         peaks, whose = self._peaks_shown()
         if not self.correcting and whose == "engine":
             for s in r.get("unusual", []):
                 if lo <= s < hi:
-                    self.ax_zoom.plot([s], [min(ys[s], 0.145 * H)], marker="|", ms=10, color="#8a8f98")
+                    self.ax_zoom.plot([s], [min(ys[s], 0.97 * top_z)], marker="|", ms=10, color="#8a8f98")
         multi = len(D.variants_of(peaks)) > 1
         for p in peaks:
             col = DUPLEX_COLOR.get(p.get("duplex"), "#5b616b")
@@ -326,7 +372,9 @@ class ReviewWindow(tk.Toplevel):
             s = int(p["scan"])
             if not lo <= s < hi:
                 continue
-            for ax, top in ((self.ax_full, None), (self.ax_zoom, 0.15 * H)):
+            if p.get("artefact"):
+                name += f" ({p['artefact']}?)"
+            for ax, top in ((self.ax_full, None), (self.ax_zoom, top_z)):
                 y = float(ys[s]) if top is None else min(float(ys[s]), 0.97 * top)
                 ax.plot([s], [y], marker="v", ms=9, color=col, zorder=5)
                 if whose == "you":            # the operator's peaks: a green ring under the mark
@@ -365,6 +413,16 @@ class ReviewWindow(tk.Toplevel):
         for q in peaks:
             name = D.label(q, multi)
             T.insert(tk.END, f"{name:14s}{q['scan']:>6d}{q['height']:>9.0f}{_fmt_area(q['area']):>12s}\n", "mono")
+        odd = [q for q in peaks if q.get("artefact")]
+        for q in odd:
+            T.insert(tk.END, f"⚠ peak at {q['scan']} looks like {q['artefact']}, not sample\n", "warn")
+        arts = r.get("artefacts") or []
+        if arts and whose == "engine":
+            kinds = {}
+            for a in arts:
+                kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
+            T.insert(tk.END, "Marked × (not sample): " + ", ".join(
+                f"{n} {k}" for k, n in sorted(kinds.items())) + "\n", "note")
         if whose == "you" and peaks:
             ft = D.fit(peaks)
             fr = {k: v for k, v in ft["fractions"].items() if k != "wt"}
@@ -376,7 +434,8 @@ class ReviewWindow(tk.Toplevel):
             for w in r["warnings"]:
                 T.insert(tk.END, f"⚠ {w}\n", "warn")
         for n in r.get("notes", []):
-            T.insert(tk.END, f"{n}\n", "note")
+            if not n.startswith("not sample"):      # already listed as "Marked ×"
+                T.insert(tk.END, f"{n}\n", "note")
         if rec:
             T.insert(tk.END, f"\nReviewed: {VERDICT_TEXT.get(rec.get('verdict'), rec.get('verdict'))}"
                              f"   ({rec.get('at', '')[:16].replace('T', ' ')})\n", "you")
@@ -537,12 +596,53 @@ class ReviewWindow(tk.Toplevel):
             if w in self.scored[self.run]:
                 self.show(w)
 
+    # ------------------------------------------------------------- view
+    def zoom_height(self, factor):
+        """Lower panel: show 0..(pct x factor) % of the main peak."""
+        self.zoom_pct = float(np.clip(self.zoom_pct * factor, 0.5, 120.0))
+        self.zoom_pct = float(f"{self.zoom_pct:.2g}")
+        self._draw_trace()
+
+    def zoom_time(self, factor, center=None):
+        """Both panels: show *factor* times as many scans, around *center*
+        (a scan; the middle of the view by default)."""
+        m = self.result()["main_scan"]
+        a, b = self.x_off
+        c = (center - m) if center is not None else (a + b) / 2
+        half = max(15.0, (b - a) / 2 * factor)
+        half = min(half, 2500.0)
+        self.x_off = [c - half, c + half]
+        self._draw_trace()
+
+    def reset_view(self):
+        self.x_off = list(X_VIEW)
+        self.zoom_pct = ZOOM_PCT
+        self._draw_trace()
+
+    def _scroll(self, ev):
+        if ev.inaxes not in (self.ax_full, self.ax_zoom):
+            return
+        up = ev.button == "up" or getattr(ev, "step", 0) > 0
+        if "shift" in (ev.key or "") or "control" in (ev.key or ""):
+            self.zoom_height(1 / 1.3 if up else 1.3)
+        elif ev.xdata is not None:
+            self.zoom_time(1 / 1.25 if up else 1.25, center=ev.xdata)
+
     def _key(self, ev):
         if self.focus_get() is self.note:
             if ev.keysym in ("Return", "KP_Enter", "Escape"):
                 self.focus_set()
             return
         k = ev.keysym
+        if k in ("plus", "KP_Add", "equal"):
+            self.zoom_height(1 / 1.5)
+            return
+        if k in ("minus", "KP_Subtract"):
+            self.zoom_height(1.5)
+            return
+        if k in ("0", "KP_0"):
+            self.reset_view()
+            return
         if self.correcting:
             if k in ("Return", "KP_Enter"):
                 self.finish_correcting()

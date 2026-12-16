@@ -118,3 +118,55 @@ def test_exported_model_matches_scikit_learn(tmp_path):
 def test_shipped_model_loads():
     m = E.default_model()
     assert m is not None and m.features == E.FEATURES
+
+
+# --------------------------------------------------------------------------- #
+# colour: ladder, spikes and another dye are marked, not taken as sample
+# --------------------------------------------------------------------------- #
+def _g(x, c, h, w):
+    return h * np.exp(-0.5 * ((x - c) / w) ** 2)
+
+
+def _colour_run(n_wells=16, ladder=False):
+    """Wells whose sample (Ch2) puts 15 % / 1 % / 2 % into Ch1 / Ch3 / Ch4."""
+    x = np.arange(3000, dtype=float)
+    fam = np.array([0.15, 1.0, 0.01, 0.02])
+    T = {}
+    for i in range(n_wells):
+        s = _g(x, 1000, 30000, 5) + _g(x, 1200, 4000, 5)
+        A = np.outer(s, fam)
+        if ladder:                                   # ET-ROX: Ch1, with 25 % in Ch2
+            for c in (600, 800, 1500, 1700):
+                lp = _g(x, c, 6000, 4)
+                A[:, 0] += lp
+                A[:, 1] += 0.25 * lp
+        A[:, 3] += _g(x, 2000, 20000, 6)             # a standard in Ch4 ...
+        A[:, 1] += 0.02 * _g(x, 2000, 20000, 6)      # ... leaking 2 % into Ch2
+        A[:, 3] += _g(x, 1400, 20000, 6)             # a standard peak under a sample peak
+        A[:, 1] += _g(x, 1400, 3000, 5)
+        A[1600:1602, 1] += 3000                      # a 2-scan spike, far too much Ch4
+        A[1600:1602, 3] += 6000
+        T[f"A{i + 1:02d}"] = dict(A=A, raw=A[:, 1].copy() + 100, ys=A[:, 1].copy(), m=1000)
+    return T
+
+
+def test_colour_marks_spike_and_standard_bleed_but_keeps_sample():
+    T = _colour_run()
+    st = dict(fam=E.fam_colour(T), bleed_in=E.dye_bleed(T), ladder=E.find_ladder(T, E.fam_colour(T)))
+    assert st["fam"][2] == pytest.approx(0.01, abs=0.005) and st["fam"][3] == pytest.approx(0.02, abs=0.01)
+    assert st["bleed_in"][3] == pytest.approx(0.02, abs=0.01)
+    assert not st["ladder"]
+    t = T["A01"]
+    assert E.classify_peak(t, st, 1200) is None            # a plain sample peak
+    assert E.classify_peak(t, st, 1600) == "spike"
+    assert E.classify_peak(t, st, 2000) == "dye Ch4"       # the standard's own bleed
+    assert E.classify_peak(t, st, 1400) is None            # sample sitting on the standard
+
+
+def test_ladder_found_and_marked():
+    T = _colour_run(ladder=True)
+    fam = E.fam_colour(T)
+    st = dict(fam=fam, bleed_in=E.dye_bleed(T), ladder=E.find_ladder(T, fam))
+    assert st["ladder"]
+    assert E.classify_peak(T["A01"], st, 801) == "ladder"
+    assert E.classify_peak(T["A01"], st, 1200) is None
