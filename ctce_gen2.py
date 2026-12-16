@@ -718,3 +718,171 @@ def score_run(folder, channels="card") -> Tuple[Optional[PlateModel], Dict[str, 
         r.update(engine=ENGINE_VERSION, blocks=t["_g2"])
         out[w] = r
     return pm, out
+
+
+# --------------------------------------------------------------------------- #
+# the review window's view of a gen-2 run
+# --------------------------------------------------------------------------- #
+KIND_TEXT = {"wt": "wild type", "homo": "homo", "hetero": "het", "novel": "novel"}
+KIND_COLOR = {"wt": "#0b4f8a", "homo": "#7a0d1a", "hetero": "#c1121f", "novel": "#7b2cbf"}
+KIND_WEIGHT = {"wt": 0.0, "homo": 1.0, "hetero": 0.5, "novel": 0.5}
+CLICK_REACH = 6          # scans: a click snaps to the apex this close
+BAND_GRID = 1.0          # template scans between points of the other-wells band
+
+
+def species_label(sp) -> str:
+    """"S2 wild type", "S1 homo", "S3 het", "novel S2+0.39 het"."""
+    return f"{sp['name']} {KIND_TEXT.get(sp.get('kind'), '')}".strip()
+
+
+def _color(sp) -> str:
+    return KIND_COLOR["novel"] if sp["band"] is None else KIND_COLOR.get(sp.get("kind"), "#5b616b")
+
+
+def mutant_fraction(peaks) -> Optional[float]:
+    """(mutant homoduplexes + half the heteroduplexes) / total, from named
+    peaks' areas.  A novel peak the plate gave no role counts as a
+    heteroduplex: at a low fraction nearly all of a new mutant's product is
+    heteroduplex."""
+    tot = sum(float(p.get("area") or 0) for p in peaks)
+    if tot <= 0:
+        return None
+    return sum(KIND_WEIGHT.get(p.get("kind"), 0.5) * float(p.get("area") or 0) for p in peaks) / tot
+
+
+def _ruler_ticks(pm, m) -> Tuple[List[Dict[str, Any]], float]:
+    """Where each band of the standard (S1..) and each novel species should
+    appear in this well's FAM trace, and the scan shift from the standard's
+    own trace to the FAM trace."""
+    ticks = []
+    for j, b in enumerate(pm.bands):
+        ticks.append(dict(name=f"S{j + 1}", scan=float(m.inverse([b + pm.dye_shift])[0]), novel=False))
+    for sp in pm.species:
+        if sp["band"] is None:
+            ticks.append(dict(name=sp["name"], scan=float(m.inverse([sp["u"] + pm.dye_shift])[0]),
+                              novel=True))
+    shift = float(np.median([m.inverse([b + pm.dye_shift])[0] - m.inverse([b])[0] for b in pm.bands]))
+    return ticks, shift
+
+
+def _other_wells(T, pm, ok):
+    """The plate's 10/50/90 % traces in template coordinates, each well
+    scaled to its tallest species."""
+    R0, R1 = pm.region
+    u = np.arange(R0 - 80, R1 + 80, BAND_GRID)
+    profs = []
+    for w in ok:
+        t, m = T[w], pm.maps[w]
+        f = t["_f"]
+        xs = m.inverse(u + pm.dye_shift)
+        y = np.interp(xs, np.arange(len(f)), f)
+        top = max((f[x] for x in t["_g2"]["x"] if x is not None), default=0.0)
+        if top > 0:
+            profs.append(y / top)
+    if len(profs) < 12:
+        return None
+    return u, np.percentile(profs, [10, 50, 90], axis=0)
+
+
+def review_run(folder, channels="card", T=None):
+    """Score a run for the review window.  Returns (pm, {well: result}, why):
+    *pm* None (and *why* the reason) when the run has no usable internal
+    standard.  Each result has the keys the review window reads -- call,
+    fraction, main_scan, peaks (scan, height, area, role, kind, color),
+    warnings, notes, no_product -- and ``_trace`` with the FAM trace, the
+    standard's trace and the ruler's ticks."""
+    why = ""
+    if channels == "card":
+        channels, why = standard_from_card(folder)
+        if channels is None:
+            return None, {}, why
+    T = E.load_run(folder) if T is None else T
+    if len(T) < 12:
+        return None, {}, "too few wells"
+    pm = plate_model(T, channels)
+    if pm is None:
+        return None, {}, "the internal standard was not found on this plate"
+    tots = [t["_g2"]["total"] for t in T.values() if t["_g2"].get("ok")]
+    plate_total = float(np.median(tots)) if tots else 0.0
+    ok = [w for w, t in T.items() if t["_g2"].get("ok") and w in pm.maps]
+    band = _other_wells(T, pm, ok)
+    chs = "+".join(f"Ch{c}" for c in pm.is_channels)
+    out = {}
+    for w in E.WELLS:
+        if w not in T:
+            continue
+        t = T[w]
+        g = t["_g2"]
+        r = well_call(g, pm, plate_total)
+        f = t["_f"]
+        m = pm.maps.get(w)
+        peaks = []
+        if g.get("ok"):
+            for k, sp in enumerate(pm.species):
+                x = g["x"][k]
+                if x is None or g["share"][k] < MIN_SHARE:
+                    continue
+                peaks.append(dict(scan=int(x), height=float(f[x]), net_height=float(f[x]),
+                                  area=float(g["area"][k]), role=species_label(sp),
+                                  species=k, kind=sp.get("kind"), novel=sp["band"] is None,
+                                  color=_color(sp), saturated=_clipped(t, int(x))))
+        if peaks:
+            main = max(peaks, key=lambda p: p["area"])["scan"]
+        elif m is not None:
+            lo, hi = (int(v) for v in m.inverse([pm.region[0], pm.region[1]]))
+            lo, hi = max(0, lo), min(len(f), max(hi, lo + 1))
+            main = lo + int(np.argmax(f[lo:hi]))
+        else:
+            main = int(np.argmax(f))
+        warnings = [r["reason"]] if r.get("reason") else []
+        warnings += [f"broad peak at {n} (not counted)" for n, h in g.get("broad", [])
+                     if not r.get("reason")]
+        notes = [f"Ruler: standard {chs}, {len(pm.bands)} bands; FAM runs "
+                 f"{abs(pm.dye_shift):.0f} scans {'ahead of' if pm.dye_shift < 0 else 'behind'} it"]
+        if r.get("present"):
+            notes.append("Present: " + ", ".join(r["present"]))
+        ticks, shift = _ruler_ticks(pm, m) if m is not None else ([], 0.0)
+        H = max([p["height"] for p in peaks] + [float(f[main]), 1.0])
+        tr = dict(ys=f, H=float(H), std=t.get("_s"), std_shift=shift, ticks=ticks,
+                  map=m, band=band, dye_shift=pm.dye_shift)
+        out[w] = dict(engine=ENGINE_VERSION, model=ENGINE_VERSION,
+                      channel=f"Ch2 FAM, ruler {chs}", p_mutant=None, call=r["call"],
+                      fraction=r.get("fraction"), fractions=None, main_scan=int(main),
+                      saturated=any(p["saturated"] for p in peaks),
+                      no_product=r["call"] in ("no product", "no call"),
+                      peaks=peaks, unusual=[], artefacts=[], warnings=warnings, notes=notes,
+                      features=None, novel=r.get("novel", []), _trace=tr)
+    return pm, out, why
+
+
+def snap(f, scan, reach=CLICK_REACH) -> int:
+    lo, hi = max(0, int(scan) - reach), min(len(f), int(scan) + reach + 1)
+    return int(scan) if hi <= lo else lo + int(np.argmax(f[lo:hi]))
+
+
+def peaks_from_scans(pm, tr, scans, fixed=None) -> List[Dict[str, Any]]:
+    """Name and measure the peaks an operator clicked.  A click is named by
+    the species the well's ruler puts closest (within COELUTE + 2 template
+    scans), else as a novel peak by its position between the bands --
+    never by height.  *fixed*: {scan: species index, or -1 for novel}."""
+    f, m = tr["ys"], tr.get("map")
+    xs = sorted({snap(f, s) for s in scans})
+    fx = {snap(f, k): v for k, v in (fixed or {}).items()}
+    areas = block_areas(f, list(xs))
+    out = []
+    for x, a in zip(xs, areas):
+        u = float(m([x])[0]) - pm.dye_shift if m is not None else None
+        k = fx.get(x)
+        if k is None and u is not None:
+            d = [abs(u - sp["u"]) for sp in pm.species]
+            if d and min(d) <= COELUTE + 2:
+                k = int(np.argmin(d))
+        if k is not None and k >= 0:
+            sp = pm.species[k]
+            kind, novel, role, col = sp.get("kind"), sp["band"] is None, species_label(sp), _color(sp)
+        else:
+            k, kind, novel, col = -1, "novel", True, KIND_COLOR["novel"]
+            role = "novel " + (_between(u, pm.bands) if u is not None else f"@{x}")
+        out.append(dict(scan=int(x), height=float(f[x]), net_height=float(f[x]), area=float(a),
+                        role=role, species=k, kind=kind, novel=novel, color=col))
+    return out

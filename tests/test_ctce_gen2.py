@@ -145,3 +145,37 @@ def test_no_standard_on_the_card_means_no_call(monkeypatch):
     monkeypatch.setattr(OC, "load", lambda folder, recompute=False:
                         {"measured": {"laser": "green and blue", "standard_channel": 4}})
     assert G.standard_from_card("x")[0] == [3, 4]
+
+
+def test_review_view_names_peaks_by_the_ruler_not_by_height():
+    T = _plate(seed=3)
+    pm, res, why = G.review_run("x", channels=[3, 4], T=T)
+    assert pm is not None and not why and len(res) == len(T)
+    het = next(w for w in T if T[w]["_gt"] == "het")
+    r = res[het]
+    kinds = sorted(p["kind"] for p in r["peaks"])
+    assert kinds == ["hetero", "hetero", "homo", "wt"]
+    tr = r["_trace"]
+    # a tick per band, where the co-eluting sample peaks are
+    assert [t["name"] for t in tr["ticks"]] == ["S1", "S2", "S3", "S4"]
+    for p in r["peaks"]:
+        assert min(abs(t["scan"] - p["scan"]) for t in tr["ticks"]) <= G.COELUTE + 3
+    # clicks: the same peaks are named by where they sit, whatever their
+    # heights; a click between bands is a novel peak
+    scans = [p["scan"] for p in r["peaks"]]
+    s2, s3 = tr["ticks"][1]["scan"], tr["ticks"][2]["scan"]
+    mid = int((s2 + s3) / 2)
+    named = G.peaks_from_scans(pm, tr, scans)
+    assert [p["role"] for p in named] == [p["role"] for p in sorted(r["peaks"], key=lambda q: q["scan"])]
+    assert G.mutant_fraction(named) == pytest.approx(r["fraction"], abs=0.02)
+    extra = [p for p in G.peaks_from_scans(pm, tr, scans + [mid]) if p["scan"] not in scans]
+    assert len(extra) == 1 and extra[0]["kind"] == "novel" and extra[0]["role"].startswith("novel S2+")
+    # the operator can force a role
+    forced = G.peaks_from_scans(pm, tr, [scans[0]], fixed={scans[0]: pm.wt})
+    assert forced[0]["kind"] == "wt"
+
+
+def test_review_run_refuses_a_run_without_standard(monkeypatch):
+    monkeypatch.setattr(G, "standard_from_card", lambda folder: (None, "no internal standard: blue only"))
+    pm, res, why = G.review_run("x")
+    assert pm is None and res == {} and "blue only" in why

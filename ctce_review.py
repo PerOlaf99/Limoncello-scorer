@@ -1,6 +1,8 @@
 """CTCE review: check the engine's call well by well, correct it by clicking.
 
-One screen, one well.  The engine (:mod:`ctce_engine`) scores the run; the
+One screen, one well.  An engine scores the run -- gen-2 (:mod:`ctce_gen2`,
+the internal standard as a ruler) when the run's optics card shows a
+standard, else gen-1 (:mod:`ctce_engine`); the Engine box overrides.  The
 trace is shown with the engine's peaks named (wild type, mutant homoduplex,
 heteroduplexes) and their areas.  For each well:
 
@@ -44,6 +46,7 @@ import numpy as np
 
 import ctce_duplex as D
 import ctce_engine as E
+import ctce_gen2 as G
 import mark_library
 
 KEY = "ctce_review"
@@ -54,8 +57,11 @@ USER_COLOR = "#1b7f3b"
 ARTEFACT_COLOR = "#7d6b00"         # ladder / spike / other dye: marked, not sample
 X_VIEW = (-120, 420)               # default scans shown around the main peak
 ZOOM_PCT = 15.0                    # default height of the lower panel, % of the main peak
-CALL_COLOR = {"mutant": "#c1121f", "uncertain": "#ef8a17", "wild type": "#d9dce1",
-              "no product": "#3a3f47", "?": "#d9dce1"}
+CALL_COLOR = {"mutant": "#c1121f", "homozygous mutant": "#7a0d1a", "novel variant": "#7b2cbf",
+              "uncertain": "#ef8a17", "wild type": "#d9dce1",
+              "no product": "#3a3f47", "no call": "#ffffff", "?": "#d9dce1"}
+ENGINES = ("auto", "gen-2", "gen-1")   # auto: gen-2 when the run has an internal standard
+STD_COLOR = "#e07b00"                  # the internal standard's trace and band ticks
 VERDICT_TEXT = {"correct": "Correct", "wrong": "Wrong — corrected", "bad_pcr": "No product / bad PCR",
                 "unsure": "Can't tell"}
 
@@ -75,7 +81,7 @@ class ReviewWindow(tk.Toplevel):
 
     def __init__(self, master, runs: List[Path],
                  library_wells: Optional[Callable[[str], Dict[str, Any]]] = None,
-                 model="default"):
+                 model="default", engine="auto"):
         super().__init__(master)
         self.title("CTCE review")
         self.geometry("1360x820")
@@ -88,6 +94,10 @@ class ReviewWindow(tk.Toplevel):
         self._lib_cache: Dict[str, Dict[str, Any]] = {}
         self._library_wells = library_wells or self._own_library
         self.model = model
+        self.engine_pref = engine
+        self.engine_used: Dict[str, str] = {}      # run name -> "gen-1" / "gen-2"
+        self.fallback: Dict[str, str] = {}         # run name -> why gen-2 was not used
+        self.plate: Dict[str, Any] = {}            # run name -> gen-2 plate model
         self.scored: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self.band: Dict[str, Any] = {}
         self.run: Optional[str] = None
@@ -139,6 +149,11 @@ class ReviewWindow(tk.Toplevel):
         self.run_box.pack(side=tk.LEFT, padx=6)
         self.run_box.bind("<<ComboboxSelected>>",
                           lambda e: self.load_run(self.runs[self.run_box.current()]))
+        ttk.Label(top, text="Engine").pack(side=tk.LEFT, padx=(12, 0))
+        self.engine_var = tk.StringVar(value=self.engine_pref)
+        eb = ttk.Combobox(top, textvariable=self.engine_var, state="readonly", width=7, values=ENGINES)
+        eb.pack(side=tk.LEFT, padx=6)
+        eb.bind("<<ComboboxSelected>>", lambda e: self.set_engine(self.engine_var.get()))
         ttk.Button(top, text="Save table…", command=self.save_table).pack(side=tk.RIGHT)
         ttk.Button(top, text="Optics card…", command=self.show_optics).pack(side=tk.RIGHT, padx=(0, 6))
         self.progress = ttk.Label(top, text="")
@@ -174,11 +189,15 @@ class ReviewWindow(tk.Toplevel):
         self.map.bind("<Button-1>", self._map_click)
         leg = ttk.Frame(left)
         leg.pack(anchor="w")
-        for call in ("mutant", "uncertain", "wild type", "no product"):
-            c = tk.Canvas(leg, width=14, height=14, highlightthickness=0, bg=self.map["bg"])
+        for k, call in enumerate(("mutant", "homozygous mutant", "novel variant", "uncertain",
+                                  "wild type", "no product")):
+            if k % 3 == 0:
+                row_ = ttk.Frame(leg)
+                row_.pack(anchor="w")
+            c = tk.Canvas(row_, width=14, height=14, highlightthickness=0, bg=self.map["bg"])
             c.create_oval(2, 2, 12, 12, fill=CALL_COLOR[call], outline="#8a8f98")
             c.pack(side=tk.LEFT)
-            ttk.Label(leg, text=call).pack(side=tk.LEFT, padx=(2, 8))
+            ttk.Label(row_, text=call).pack(side=tk.LEFT, padx=(2, 8))
         ttk.Label(left, text="Engine call = fill.  Reviewed = green ring.",
                   foreground="#5b616b").pack(anchor="w", pady=(2, 10))
         self.info = tk.Text(left, width=44, height=22, wrap="word", relief="flat",
@@ -232,26 +251,80 @@ class ReviewWindow(tk.Toplevel):
             self.progress.config(text=f"Scoring {name}…")
             self.update_idletasks()
             try:
-                T = E.load_run(run)
-                res = E.score_run(run, model=self.model, T=T)
+                res, used, why, T = self._score(run)
             except Exception as exc:                      # noqa: BLE001
                 messagebox.showerror("CTCE review", f"Could not score {name}:\n{exc}", parent=self)
                 return
             if not res:
-                messagebox.showinfo("CTCE review", f"{name}: too few wells to score.", parent=self)
+                messagebox.showinfo("CTCE review", f"{name}: {why or 'too few wells to score.'}",
+                                    parent=self)
                 return
             self.scored[name] = res
+            self.engine_used[name] = used
+            if why:
+                self.fallback[name] = why
+            else:
+                self.fallback.pop(name, None)
             try:
                 import optics_card as OC
                 self.optics[name] = OC.load(run)
             except Exception:                             # noqa: BLE001
                 self.optics[name] = None
-            profs = [t["prof"] for t in T.values() if "prof" in t]
+            profs = [t["prof"] for t in (T or {}).values() if "prof" in t]
             self.band[name] = np.percentile(profs, [10, 50, 90], axis=0) if len(profs) >= 12 else None
         self.run = name
         wells = [w for w in E.WELLS if w in self.scored[name]]
         todo = [w for w in wells if not self.review_of(w)]
         self.show(todo[0] if todo else wells[0])
+
+    def _score(self, run):
+        """(results, engine used, why gen-2 was not used, gen-1's traces)."""
+        why = ""
+        if self.engine_pref in ("auto", "gen-2"):
+            pm, res, why = G.review_run(run)
+            if pm is not None:
+                self.plate[run.name] = pm
+                return res, "gen-2", "", None
+            if self.engine_pref == "gen-2":
+                return {}, "gen-2", f"gen-2 cannot score this run: {why}", None
+        T = E.load_run(run)
+        return E.score_run(run, model=self.model, T=T), "gen-1", why, T
+
+    def set_engine(self, engine):
+        """Rescore the run with another engine (auto, gen-2, gen-1)."""
+        if engine == self.engine_pref or self.correcting:
+            self.engine_var.set(self.engine_pref)
+            return
+        self.engine_pref = engine
+        self.scored.clear()
+        run = next((r for r in self.runs if r.name == self.run), None)
+        if run is not None:
+            self.load_run(run)
+
+    @property
+    def gen2(self) -> bool:
+        return self.engine_used.get(self.run) == "gen-2"
+
+    def _anchor(self, r=None):
+        """The scan the view is placed around: gen-2, the first band of the
+        ruler (all species follow it); gen-1, the main peak."""
+        r = r or self.result()
+        ticks = r["_trace"].get("ticks") or []
+        return int(round(ticks[0]["scan"])) if ticks else int(r["main_scan"])
+
+    def _clicked_peaks(self):
+        r = self.result()
+        if self.gen2:
+            return G.peaks_from_scans(self.plate[self.run], r["_trace"], self.clicks, fixed=self.fixed)
+        return E.peaks_from_scans(r["_trace"], self.clicks, fixed=self.fixed)
+
+    def _fractions(self, peaks):
+        """(fractions by mutant, total) of named peaks."""
+        if self.gen2:
+            fr = G.mutant_fraction(peaks)
+            return None, fr
+        fr = {k: x for k, x in D.fit(peaks)["fractions"].items() if k != "wt"}
+        return fr, sum(fr.values())
 
     def show_optics(self):
         """The run's optics card: measured laser use, filter group, standard
@@ -312,8 +385,7 @@ class ReviewWindow(tk.Toplevel):
         when the well was corrected, else the engine's."""
         if self.correcting:
             if self._named is None:
-                self._named = E.peaks_from_scans(self.result()["_trace"], self.clicks,
-                                                 fixed=self.fixed)
+                self._named = self._clicked_peaks()
             return self._named, "you"
         rec = self.review_of(self.well) or {}
         if rec.get("verdict") == "wrong" and rec.get("peaks") is not None:
@@ -324,18 +396,20 @@ class ReviewWindow(tk.Toplevel):
         r = self.result()
         t = r["_trace"]
         ys = t["ys"]
-        m = r["main_scan"]
+        m = self._anchor(r)
         lo, hi = max(0, m + int(self.x_off[0])), min(len(ys), m + int(self.x_off[1]))
         if hi - lo < 10:
             lo, hi = max(0, m - 120), min(len(ys), m + 420)
         x = np.arange(lo, hi)
-        H = float(t.get("H") or ys[m])
+        H = float(t.get("H") or ys[r["main_scan"]])
         top_z = max(self.zoom_pct / 100.0 * H, 1.0)
         for ax in (self.ax_full, self.ax_zoom):
             ax.clear()
             ax.grid(alpha=0.25)
         band = self.band.get(self.run)
-        if band is not None and not r["no_product"]:
+        if self.gen2:
+            self._draw_ruler(t, lo, hi, H, top_z)
+        elif band is not None and not r["no_product"]:
             bx = m + E.OFF
             for ax in (self.ax_full, self.ax_zoom):
                 ax.fill_between(bx, band[0] * H, band[2] * H, color="#8a8f98", alpha=0.25, lw=0,
@@ -365,7 +439,7 @@ class ReviewWindow(tk.Toplevel):
                     self.ax_zoom.plot([s], [min(ys[s], 0.97 * top_z)], marker="|", ms=10, color="#8a8f98")
         multi = len(D.variants_of(peaks)) > 1
         for p in peaks:
-            col = DUPLEX_COLOR.get(p.get("duplex"), "#5b616b")
+            col = p.get("color") or DUPLEX_COLOR.get(p.get("duplex"), "#5b616b")
             name = D.label(p, multi)
             if whose == "you" and int(p["scan"]) in self.fixed:
                 name += " ✎"
@@ -384,6 +458,37 @@ class ReviewWindow(tk.Toplevel):
         self.fig.tight_layout()
         self.canvas.draw_idle()
 
+    def _draw_ruler(self, t, lo, hi, H, top_z):
+        """Gen-2: the other wells' band and the internal standard mapped onto
+        this well, and a tick where each standard band (S1..) and each novel
+        species should appear in the FAM trace."""
+        bd, mp = t.get("band"), t.get("map")
+        if bd is not None and mp is not None:
+            u, pct = bd
+            bx = mp.inverse(u + t.get("dye_shift", 0.0))
+            for ax in (self.ax_full, self.ax_zoom):
+                ax.fill_between(bx, pct[0] * H, pct[2] * H, color="#8a8f98", alpha=0.25, lw=0,
+                                label="other wells, 10–90 %")
+                ax.plot(bx, pct[1] * H, color="#8a8f98", lw=0.8)
+        std = t.get("std")
+        if std is not None:
+            sx = np.arange(len(std)) + t.get("std_shift", 0.0)
+            keep = (sx >= lo) & (sx < hi)
+            if keep.any():
+                top = float(np.max(std[keep])) or 1.0
+                self.ax_full.plot(sx[keep], std[keep] / top * 0.5 * H, color=STD_COLOR, lw=0.9,
+                                  alpha=0.8, label="standard (moved to FAM)")
+        for tk_ in t.get("ticks") or []:
+            s = tk_["scan"]
+            if not lo <= s < hi:
+                continue
+            col = "#7b2cbf" if tk_["novel"] else STD_COLOR
+            for ax in (self.ax_full, self.ax_zoom):
+                ax.axvline(s, color=col, lw=1.3, ls=(0, (2, 3)), alpha=0.9, zorder=1)
+            self.ax_zoom.annotate(tk_["name"], (s, 0.0), xycoords=("data", "axes fraction"),
+                                  xytext=(3, 3), textcoords="offset points", ha="left",
+                                  va="bottom", fontsize=8, fontweight="bold", color=col)
+
     def _write_info(self):
         r = self.result()
         rec = self.review_of(self.well) or {}
@@ -394,6 +499,10 @@ class ReviewWindow(tk.Toplevel):
         p = r["p_mutant"]
         call = r["call"].upper() + (f"   {100 * p:.0f} %" if p is not None else "")
         T.insert(tk.END, f"Engine: {call}\n", "call")
+        T.insert(tk.END, f"{self.engine_used.get(self.run, '')}"
+                         f"{' (internal standard as ruler)' if self.gen2 else ''}\n", "note")
+        if self.fallback.get(self.run):
+            T.insert(tk.END, f"Gen-2 not used: {self.fallback[self.run]}\n", "warn")
         if r.get("channel"):
             T.insert(tk.END, f"Sample: {r['channel']}\n")
         card = self.optics.get(self.run)
@@ -402,7 +511,7 @@ class ReviewWindow(tk.Toplevel):
             T.insert(tk.END, f"Optics: {OC.summary(card)}\n")
             for w in card.get("warnings") or []:
                 T.insert(tk.END, f"⚠ {w}\n", "warn")
-        if r["fraction"]:
+        if r.get("fraction"):
             T.insert(tk.END, f"Mutant fraction (estimate): {self._fr_text(r.get('fractions'), r['fraction'])}\n")
         T.insert(tk.END, "\n")
         peaks, whose = self._peaks_shown()
@@ -424,11 +533,11 @@ class ReviewWindow(tk.Toplevel):
             T.insert(tk.END, "Marked × (not sample): " + ", ".join(
                 f"{n} {k}" for k, n in sorted(kinds.items())) + "\n", "note")
         if whose == "you" and peaks:
-            ft = D.fit(peaks)
-            fr = {k: v for k, v in ft["fractions"].items() if k != "wt"}
-            T.insert(tk.END, f"Mutant fraction from your peaks: {self._fr_text(fr, sum(fr.values()))}\n", "you")
-            for w in D.checks(peaks, ft):
-                T.insert(tk.END, f"⚠ {w}\n", "warn")
+            fr, tot = self._fractions(peaks)
+            T.insert(tk.END, f"Mutant fraction from your peaks: {self._fr_text(fr, tot)}\n", "you")
+            if not self.gen2:
+                for w in D.checks(peaks, D.fit(peaks)):
+                    T.insert(tk.END, f"⚠ {w}\n", "warn")
         T.insert(tk.END, "\n")
         if whose == "engine":
             for w in r["warnings"]:
@@ -458,8 +567,7 @@ class ReviewWindow(tk.Toplevel):
                    engine=E.storable(r), peaks=peaks, fraction=None, fractions=None,
                    fixed_roles=sorted(self._last_fixed.items()) if peaks else None)
         if peaks:
-            fr = {k: x for k, x in D.fit(peaks)["fractions"].items() if k != "wt"}
-            rec["fractions"], rec["fraction"] = fr, sum(fr.values())
+            rec["fractions"], rec["fraction"] = self._fractions(peaks)
         if self._store(self.well, rec):
             self.step(1, after_verdict=True)
 
@@ -520,7 +628,7 @@ class ReviewWindow(tk.Toplevel):
             self._leave_correcting()
             self.verdict("bad_pcr")
             return
-        peaks = E.peaks_from_scans(self.result()["_trace"], self.clicks, fixed=self.fixed)
+        peaks = self._clicked_peaks()
         self._last_fixed = dict(self.fixed)
         self._leave_correcting()
         self.verdict("wrong", peaks=peaks)
@@ -539,7 +647,7 @@ class ReviewWindow(tk.Toplevel):
                 self._role_menu(self.clicks[k], g)
             return
         if ev.button == 1:
-            s = E.snap(t, int(round(ev.xdata)))
+            s = G.snap(t["ys"], int(round(ev.xdata))) if self.gen2 else E.snap(t, int(round(ev.xdata)))
             if s not in self.clicks:
                 self.clicks.append(s)
         self._refresh_correction()
@@ -554,7 +662,8 @@ class ReviewWindow(tk.Toplevel):
         if role is None:
             self.fixed.pop(scan, None)
         else:
-            for k in [k for k, v in self.fixed.items() if v == role and k != scan]:
+            for k in [k for k, v in self.fixed.items() if v == role and k != scan
+                      and not (self.gen2 and role == -1)]:
                 del self.fixed[k]                 # one peak per role
             self.fixed[scan] = role
         self._refresh_correction()
@@ -570,13 +679,22 @@ class ReviewWindow(tk.Toplevel):
         cur = self.fixed.get(scan)
         menu.add_command(label=f"Peak at scan {scan}", state="disabled")
         menu.add_separator()
-        menu.add_command(label=("✓ " if cur is None else "   ") + "Let mass action decide",
-                         command=lambda: self.set_role(scan, None))
-        for role in D.all_roles(2):
-            d, st = D.parse_role(role)
-            name = D.label(dict(duplex=d, strand=st), multi=True)
-            menu.add_command(label=("✓ " if cur == role else "   ") + name,
-                             command=lambda r=role: self.set_role(scan, r))
+        if self.gen2:
+            menu.add_command(label=("✓ " if cur is None else "   ") + "Nearest band decides",
+                             command=lambda: self.set_role(scan, None))
+            for k, sp in enumerate(self.plate[self.run].species):
+                menu.add_command(label=("✓ " if cur == k else "   ") + G.species_label(sp),
+                                 command=lambda r=k: self.set_role(scan, r))
+            menu.add_command(label=("✓ " if cur == -1 else "   ") + "novel (not in the standard)",
+                             command=lambda: self.set_role(scan, -1))
+        else:
+            menu.add_command(label=("✓ " if cur is None else "   ") + "Let mass action decide",
+                             command=lambda: self.set_role(scan, None))
+            for role in D.all_roles(2):
+                d, st = D.parse_role(role)
+                name = D.label(dict(duplex=d, strand=st), multi=True)
+                menu.add_command(label=("✓ " if cur == role else "   ") + name,
+                                 command=lambda r=role: self.set_role(scan, r))
         menu.add_separator()
         menu.add_command(label="Remove this peak", command=lambda: self.remove_click(scan))
         x = getattr(gui_event, "x_root", None) or self.winfo_pointerx()
@@ -606,7 +724,7 @@ class ReviewWindow(tk.Toplevel):
     def zoom_time(self, factor, center=None):
         """Both panels: show *factor* times as many scans, around *center*
         (a scan; the middle of the view by default)."""
-        m = self.result()["main_scan"]
+        m = self._anchor()
         a, b = self.x_off
         c = (center - m) if center is not None else (a + b) / 2
         half = max(15.0, (b - a) / 2 * factor)
@@ -680,11 +798,26 @@ class ReviewWindow(tk.Toplevel):
             row["fraction"] = round(sum(fr.values()), 4) if fr or rec.get("verdict") == "bad_pcr" else ""
             row["fraction_A"] = round(fr["A"], 4) if "A" in fr else ""
             row["fraction_B"] = round(fr["B"], 4) if "B" in fr else ""
-            for role in D.all_roles(2):
-                q = next((p for p in (final or []) if p.get("role") == role), None)
-                key = role.replace("/", "_").replace(":", "_")
-                row[f"{key}_scan"] = q["scan"] if q else ""
-                row[f"{key}_area"] = round(q["area"]) if q else ""
+            if self.gen2:                   # one mutant fraction, no A/B split
+                tot = (rec.get("fraction") if wrong else
+                       0.0 if rec.get("verdict") == "bad_pcr" else r.get("fraction"))
+                row["fraction"] = "" if tot is None else round(tot, 4)
+                del row["fraction_A"], row["fraction_B"]
+                names = [G.species_label(sp) for sp in self.plate[self.run].species]
+                for nm in names:
+                    q = next((p for p in (final or []) if p.get("role") == nm), None)
+                    key = nm.replace(" ", "_").replace("+", "p").replace("-", "m")
+                    row[f"{key}_scan"] = q["scan"] if q else ""
+                    row[f"{key}_area"] = round(q["area"]) if q else ""
+                extra = [p["role"] for p in (final or []) if p.get("role") not in names]
+                row["other_peaks"] = "; ".join(f"{n}@{p['scan']}" for n, p in zip(
+                    extra, [p for p in (final or []) if p.get("role") not in names]))
+            else:
+                for role in D.all_roles(2):
+                    q = next((p for p in (final or []) if p.get("role") == role), None)
+                    key = role.replace("/", "_").replace(":", "_")
+                    row[f"{key}_scan"] = q["scan"] if q else ""
+                    row[f"{key}_area"] = round(q["area"]) if q else ""
             row["warnings"] = "; ".join(r["warnings"])
             rows.append(row)
         return rows
