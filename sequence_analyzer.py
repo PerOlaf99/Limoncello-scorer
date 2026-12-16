@@ -1335,6 +1335,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         auto_m.add_command(label="Library contents…", command=self.library_show)
         auto_m.add_separator()
         auto_m.add_command(label="CTCE analysis…", command=self.show_ctce)
+        auto_m.add_command(label="CTCE review (mutation engine)…", command=self.show_ctce_review)
 
         help_m = tk.Menu(self, tearoff=0)
         help_m.add_command(label="User manual…", command=self.show_help, accelerator="F1")
@@ -1347,6 +1348,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                command=self.set_run_dye_order)
         comments_m.add_command(label="Run comments…", command=self.edit_comments)
         comments_m.add_command(label="Run info…", command=self.show_run_info)
+        comments_m.add_command(label="Optics card…", command=self.show_optics_card)
 
         # Fragment analysis (sizing against a ladder) is its own job, apart
         # from SNP / duplex genotyping: its own menu, with the ladder library,
@@ -4770,7 +4772,21 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 break
 
     def _channel_label(self, channel):
-        """'Ch3 (T)' for the given physical channel, per the run's dye order."""
+        """'Ch3 NED' for the given physical channel: the dye the run's file
+        names for it (with the base on a sequencing run, 'Ch2 G (ET-R110)').
+        Base letters alone mean nothing on genotyping/CTCE runs, so a base is
+        shown only when the file names no dye."""
+        import megabace_channels as MC
+        for p in self._shown_files(self._graph_count()):
+            doc = self.docs.get(str(Path(p).resolve()))
+            if doc is not None:
+                optics = MC.run_optics(doc)
+                i = channel - 1
+                dye = optics["dyes"][i] if 0 <= i < 4 else ""
+                base = optics["bases"][i] if 0 <= i < 4 else ""
+                if dye:
+                    return f"Ch{channel} ({base}, {dye})" if base else f"Ch{channel} ({dye})"
+                break
         from genotyping import acgt_index_for_channel
         try:
             base = "ACGT"[acgt_index_for_channel(
@@ -6850,6 +6866,15 @@ class LimoncelloAnalyzerApp(tk.Tk):
         ttk.Button(bar, text="Discard", command=win.destroy).pack(side=tk.RIGHT, padx=6)
         box.focus_set()
 
+    def show_optics_card(self):
+        """Comments ▸ Optics card…: the selected well's run, measured from its
+        traces, with the operator's confirmations."""
+        if not self.selected:
+            messagebox.showinfo("Optics card", "Select a well/file first.")
+            return
+        import optics_card_dialog
+        optics_card_dialog.show(self, Path(self.selected[0]).parent)
+
     def show_run_info(self):
         """Read-only rundown of the selected well's run parameters."""
         if not self.selected:
@@ -6971,6 +6996,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if comment:
             chunks.append("")
             add("Your note", comment)
+        # What the data says the optics really were (filters are changed by
+        # hand and never recorded; a green laser can be left off).
+        try:
+            import optics_card as OC
+            card = OC.load(path.parent)
+            chunks.append("")
+            chunks.extend(OC.lines(card))
+            chunks.append("(Comments ▸ Optics card… to confirm or correct)")
+        except Exception as exc:                           # noqa: BLE001
+            chunks.append("")
+            add("Optics card", f"not available ({exc})")
 
         win = tk.Toplevel(self)
         win.title("Run info")
@@ -8994,6 +9030,22 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._ctce_ui = SimpleNamespace(win=win, analyse=analyse, show_well=show_well, tree=tree,
                                         plate_var=plate_var, names=names, state=state,
                                         status=status, tpl_var=tpl_var)
+
+    def show_ctce_review(self):
+        """Auto genotyping ▸ CTCE review…: the mutation engine scores each run
+        in the file list; the operator checks it well by well, and corrects it
+        by clicking the right peaks.  Verdicts go to the mark library."""
+        import ctce_review
+        runs = sorted({Path(p).parent for p in (self.files or [])})
+        if not runs:
+            d = filedialog.askdirectory(title="Run folder to review", parent=self)
+            if not d:
+                return
+            runs = [Path(d)]
+        # the analyzer's own cached library dicts, so its later saves keep
+        # the verdicts the review writes
+        self._ctce_review_win = ctce_review.ReviewWindow(self, runs,
+                                                         library_wells=self._library_wells)
 
     def _docs_for_export(self):
         out = []

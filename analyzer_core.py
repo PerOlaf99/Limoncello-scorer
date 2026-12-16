@@ -298,9 +298,9 @@ def parse_rsd_footer(footer_raw) -> dict:
         if label:
             text = value.decode("latin-1").rstrip("\x00").strip()
             out[label] = text
-            # BASE / DYE come once per channel, in channel order; keep all
-            # four instead of only the last one.
-            if label in ("BASE", "DYE"):
+            # BASE / DYE / FILTER come once per channel, in channel order;
+            # keep all four instead of only the last one.
+            if label in ("BASE", "DYE", "FILTER"):
                 out.setdefault(f"CHANNEL {label}S", []).append(text)
         i = end + 3 + n
     return out

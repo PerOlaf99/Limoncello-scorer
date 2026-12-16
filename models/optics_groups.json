@@ -1,0 +1,1849 @@
+{
+ "features": [
+  "log10 FAM Ch3/Ch1",
+  "log10 FAM Ch4/Ch2"
+ ],
+ "eps": 0.05,
+ "groups": [
+  {
+   "id": 1,
+   "name": "GT DyeSet2 filters, blue laser only (polymer tests; confirmed by Per 2026-12-16)",
+   "laser": "blue",
+   "n_runs": 34,
+   "centroid": [
+    -0.207,
+    -0.538
+   ],
+   "spread": [
+    0.02,
+    0.021
+   ],
+   "fam": {
+    "2>1": 0.053,
+    "2>3": 0.0329,
+    "2>4": 0.2897
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     34
+    ]
+   ],
+   "years": [
+    [
+     "2006",
+     2
+    ],
+    [
+     "2026",
+     32
+    ]
+   ],
+   "folders": [
+    "KINGSTON_runs/Prostate_case",
+    "Polymer test",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr",
+    "/run/media/per/NVMe Disk"
+   ],
+   "examples": [
+    "031226_Test_polymerRun02",
+    "091126_8MUT_MAMA_11_DNARun01",
+    "221026_Frag4_9_Taq_PFU_Cut_UncutRun01",
+    "261026_Frag12456810_A61CRun01",
+    "091126_Test_polymerRun05"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 2124,
+   "centroid": [
+    -0.437,
+    -1.1
+   ],
+   "spread": [
+    0.073,
+    0.115
+   ],
+   "fam": {
+    "2>1": 0.1577,
+    "2>3": 0.058,
+    "2>4": 0.0794
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     2124
+    ]
+   ],
+   "years": [
+    [
+     "2006",
+     149
+    ],
+    [
+     "2007",
+     6
+    ],
+    [
+     "2008",
+     21
+    ],
+    [
+     "2009",
+     28
+    ],
+    [
+     "2010",
+     144
+    ],
+    [
+     "2011",
+     140
+    ],
+    [
+     "2012",
+     30
+    ],
+    [
+     "2013",
+     25
+    ],
+    [
+     "2014",
+     34
+    ],
+    [
+     "2015",
+     17
+    ],
+    [
+     "2016",
+     23
+    ],
+    [
+     "2017",
+     154
+    ],
+    [
+     "2018",
+     223
+    ],
+    [
+     "2019",
+     178
+    ],
+    [
+     "2020",
+     161
+    ],
+    [
+     "2021",
+     10
+    ],
+    [
+     "2022",
+     209
+    ],
+    [
+     "2023",
+     61
+    ],
+    [
+     "2024",
+     9
+    ]
+   ],
+   "folders": [
+    "2019-2023/130421_010323",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr",
+    "MagaBace2_Paulo/Data_14_05_13",
+    "MagaBace2_Paulo/Data_24_03_15"
+   ],
+   "examples": [
+    "010823_mt_nucl_#8_dil_curveRun01",
+    "230114_Kras_Ex2_Normal_TumorRun01",
+    "primer_plate_4_270111_run1Run02",
+    "P1F5_P1_rectal_061014Run01",
+    "Pre4Frag29_up_100213Run01"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 220,
+   "centroid": [
+    -0.381,
+    -0.64
+   ],
+   "spread": [
+    0.022,
+    0.024
+   ],
+   "fam": {
+    "2>1": 0.1917,
+    "2>3": 0.0793,
+    "2>4": 0.229
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     220
+    ]
+   ],
+   "years": [
+    [
+     "2009",
+     2
+    ],
+    [
+     "2015",
+     30
+    ],
+    [
+     "2018",
+     99
+    ],
+    [
+     "2019",
+     82
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB1_LarsEide",
+    "2019-2023/130219_270519",
+    "Backup MegaBACE/data",
+    "MagaBace2_Paulo/Data_24_03_15"
+   ],
+   "examples": [
+    "010419_MIT91_P2F2_96spots_LCMRun01",
+    "210219_Plate#2_PoopRun01",
+    "210618_P6F11_Plate1_LarsEideRun01",
+    "280618_P7F12_Plate4_LarsEideRun01",
+    "280918_Mouse_TP53_AnnaRun02"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 513,
+   "centroid": [
+    0.606,
+    -0.577
+   ],
+   "spread": [
+    0.022,
+    0.054
+   ],
+   "fam": {
+    "2>1": 0.0592,
+    "2>3": 0.2418,
+    "2>4": 0.2651
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     511
+    ],
+    [
+     "ET Primers",
+     2
+    ]
+   ],
+   "years": [
+    [
+     "2012",
+     4
+    ],
+    [
+     "2013",
+     134
+    ],
+    [
+     "2014",
+     50
+    ],
+    [
+     "2020",
+     7
+    ]
+   ],
+   "folders": [
+    "Chris_96",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_14_05_13",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_17_9_13",
+    "MagaBace2_Paulo/Data_20_03_14"
+   ],
+   "examples": [
+    "P2F6_96tumors_110214Run02",
+    "Pre5Frag6_100413Run01",
+    "Repli-g_specificity_310713Run02",
+    "P2F5_96Tumors_170114Run01",
+    "26032014KRASrest_brafrestRun01"
+   ]
+  },
+  {
+   "id": 5,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 354,
+   "centroid": [
+    -0.224,
+    -0.397
+   ],
+   "spread": [
+    0.02,
+    0.02
+   ],
+   "fam": {
+    "2>1": 0.1295,
+    "2>3": 0.0769,
+    "2>4": 0.4007
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     349
+    ],
+    [
+     "ET Primers",
+     5
+    ]
+   ],
+   "years": [
+    [
+     "2018",
+     283
+    ],
+    [
+     "2019",
+     27
+    ],
+    [
+     "2020",
+     9
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2/MB2_LarsEide",
+    "Backup MegaBACE/MB2/Data",
+    "Backup MegaBACE/MB2/311217",
+    "limoncello-data/from_sids/Normal"
+   ],
+   "examples": [
+    "L170S51_Pre2_091215Run01",
+    "220618_P6F11_Plate4_LarsEideRun01",
+    "140518_Plate2b_ArstadRun01",
+    "120218_P3F21_Plate4_LarsEideRun01",
+    "230418_P5F22_Plate4_LarsEideRun01"
+   ]
+  },
+  {
+   "id": 6,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 25,
+   "centroid": [
+    0.62,
+    -0.766
+   ],
+   "spread": [
+    0.02,
+    0.041
+   ],
+   "fam": {
+    "2>1": 0.0698,
+    "2>3": 0.2871,
+    "2>4": 0.1714
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     25
+    ]
+   ],
+   "years": [
+    [
+     "2013",
+     1
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_11_02_13"
+   ],
+   "examples": [
+    "030213_quant_primer_testRun01",
+    "18-01-13_sex_determination_optimisationRun01",
+    "25_01_13_mixed_normal_tissue_plate2Run02",
+    "27_01_13_preamp9Run01",
+    "Pre1_Frag3_up_31_01_13Run01"
+   ]
+  },
+  {
+   "id": 7,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 154,
+   "centroid": [
+    -0.897,
+    -0.988
+   ],
+   "spread": [
+    0.042,
+    0.072
+   ],
+   "fam": {
+    "2>1": 0.5551,
+    "2>3": 0.0701,
+    "2>4": 0.1028
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     154
+    ]
+   ],
+   "years": [
+    [
+     "2009",
+     9
+    ],
+    [
+     "2010",
+     40
+    ],
+    [
+     "2011",
+     18
+    ],
+    [
+     "2012",
+     5
+    ],
+    [
+     "2014",
+     1
+    ],
+    [
+     "2020",
+     6
+    ]
+   ],
+   "folders": [
+    "MagaBace2_Paulo/Paulo/paulo_V3/Paulo",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/MB2_D_110511/Old DATA",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Data_MB1/Data",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr"
+   ],
+   "examples": [
+    "T231_S1_P3F5_240915Run01",
+    "231109Run01",
+    "081010Run02",
+    "Pre1Frag3_170912Run01",
+    "Pre4Frag12_130912Run01"
+   ]
+  },
+  {
+   "id": 8,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 266,
+   "centroid": [
+    0.242,
+    -0.609
+   ],
+   "spread": [
+    0.025,
+    0.025
+   ],
+   "fam": {
+    "2>1": 0.0184,
+    "2>3": 0.0328,
+    "2>4": 0.2461
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     266
+    ]
+   ],
+   "years": [
+    [
+     "2012",
+     65
+    ],
+    [
+     "2020",
+     5
+    ]
+   ],
+   "folders": [
+    "MagaBace2_Paulo/Data_11_02_13",
+    "limoncello-data/from_mybook/D_disk/Old_MegaBAC_data/D_130812/Old data_1903_3107",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/OLD DATA MB2",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Data_MB1/Data"
+   ],
+   "examples": [
+    "010312_mb2_gf\u00f8_52-49C_RS2736100Run01",
+    "Pre1Frag7_170912Run01",
+    "Pre5Frag26_110912Run01",
+    "Pre8Frag11_200812Run01",
+    "280612Run06"
+   ]
+  },
+  {
+   "id": 9,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 410,
+   "centroid": [
+    0.543,
+    -0.304
+   ],
+   "spread": [
+    0.044,
+    0.091
+   ],
+   "fam": {
+    "2>1": 0.0725,
+    "2>3": 0.2548,
+    "2>4": 0.4961
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     410
+    ]
+   ],
+   "years": [
+    [
+     "2005",
+     4
+    ],
+    [
+     "2008",
+     21
+    ],
+    [
+     "2009",
+     14
+    ],
+    [
+     "2010",
+     151
+    ],
+    [
+     "2011",
+     193
+    ],
+    [
+     "2012",
+     2
+    ],
+    [
+     "2019",
+     7
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/MB2_D_110511/Old DATA",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/MB2_D_110511/DATA",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Data_MB1/Data"
+   ],
+   "examples": [
+    "040811MB2GF\u00d8Run01",
+    "170211ATKMBIIRun01",
+    "160619MBIATKRun01",
+    "160311Run03",
+    "130810MBIIATKRun04"
+   ]
+  },
+  {
+   "id": 10,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 29,
+   "centroid": [
+    -0.586,
+    -1.412
+   ],
+   "spread": [
+    0.02,
+    0.02
+   ],
+   "fam": {
+    "2>1": 0.6055,
+    "2>3": 0.1573,
+    "2>4": 0.0387
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     29
+    ]
+   ],
+   "years": [
+    [
+     "2009",
+     29
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr"
+   ],
+   "examples": [
+    "010409Run01",
+    "010409Run06",
+    "200409Run01",
+    "300309Run02",
+    "310309Run01"
+   ]
+  },
+  {
+   "id": 11,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 57,
+   "centroid": [
+    -0.848,
+    -0.668
+   ],
+   "spread": [
+    0.02,
+    0.02
+   ],
+   "fam": {
+    "2>1": 0.1601,
+    "2>3": 0.0228,
+    "2>4": 0.2148
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     57
+    ]
+   ],
+   "years": [
+    [
+     "2016",
+     8
+    ]
+   ],
+   "folders": [
+    "MagaBace2_Paulo/Data",
+    "MB_80gb/Data_31_12_15",
+    "limoncello-data/from_mybook/Alt_fra_160GB/Braf_sok_40gb",
+    "limoncello-data/from_mybook/Alt_fra_160GB/Braf_sok_80gb"
+   ],
+   "examples": [
+    "Liver13_P1F15_220915Run01",
+    "Node170_S26_pre2_211015Run01",
+    "T170_S2_pre2_PFU_201015Run01",
+    "T231_S7_Pre1_221115Run01",
+    "T29_S1_Pre16_180915Run01"
+   ]
+  },
+  {
+   "id": 12,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 12,
+   "centroid": [
+    -0.156,
+    -0.816
+   ],
+   "spread": [
+    0.02,
+    0.02
+   ],
+   "fam": {
+    "2>1": 0.294,
+    "2>3": 0.2057,
+    "2>4": 0.1528
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     12
+    ]
+   ],
+   "years": [
+    [
+     "2017",
+     12
+    ]
+   ],
+   "folders": [
+    "MB_80gb/Data_28_12_17",
+    "MB_40gb/Data_28_12_17"
+   ],
+   "examples": [
+    "191017_Index_PCR_on_lig_sampleRun03",
+    "171017_Index_Illumina_PCRRun02",
+    "181017_POOL_preAMPs_10micro_startRun01",
+    "191017_IndexPCR_on_24h_ligRun01",
+    "251017_Index_PCR_on_1HligRun01"
+   ]
+  },
+  {
+   "id": 13,
+   "name": "",
+   "laser": "blue",
+   "n_runs": 90,
+   "centroid": [
+    0.139,
+    -1.05
+   ],
+   "spread": [
+    0.02,
+    0.035
+   ],
+   "fam": {
+    "2>1": 0.0379,
+    "2>3": 0.0532,
+    "2>4": 0.0891
+   },
+   "stated": [
+    [
+     "ET Terminators",
+     90
+    ]
+   ],
+   "years": [
+    [
+     "2013",
+     29
+    ],
+    [
+     "2020",
+     2
+    ]
+   ],
+   "folders": [
+    "MagaBace2_Paulo/Data_11_09_13",
+    "MagaBace2_Paulo/Data_12_12_13",
+    "MagaBace2_Paulo/old_recut",
+    "MagaBace2_Paulo/Data_14_05_13"
+   ],
+   "examples": [
+    "090913_A06Plate1_LungCancerRun02",
+    "220513_PIK3CA_X6Run01",
+    "Quant_primer_test_160713Run01",
+    "Dirrect_Fragment_OPT_Plate3_091013Run01",
+    "Re-Cut_T378_Pre8Frag3_Dir_081013Run01"
+   ]
+  },
+  {
+   "id": 14,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 972,
+   "centroid": [
+    -1.637,
+    -2.081
+   ],
+   "spread": [
+    0.176,
+    0.158
+   ],
+   "fam": {
+    "2>1": 0.1953,
+    "2>3": 0.0047,
+    "2>4": 0.0083
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     969
+    ],
+    [
+     "GT DyeSet1 (ET-ROX;FAM;HEX;TET)",
+     3
+    ]
+   ],
+   "years": [
+    [
+     "2006",
+     15
+    ],
+    [
+     "2007",
+     35
+    ],
+    [
+     "2008",
+     8
+    ],
+    [
+     "2009",
+     175
+    ],
+    [
+     "2010",
+     88
+    ],
+    [
+     "2011",
+     19
+    ],
+    [
+     "2012",
+     21
+    ],
+    [
+     "2014",
+     11
+    ],
+    [
+     "2015",
+     1
+    ],
+    [
+     "2018",
+     94
+    ],
+    [
+     "2019",
+     60
+    ],
+    [
+     "2020",
+     70
+    ],
+    [
+     "2022",
+     1
+    ],
+    [
+     "2025",
+     2
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr",
+    "OY",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Data_MB1/Data",
+    "Backup MegaBACE/data"
+   ],
+   "examples": [
+    "010319_Mouse_Kras_176_14_2_S36Run01",
+    "011010MBIATKRun03",
+    "210110_OY_CYBA_T5_59gr_MB1_Run01",
+    "OY_UGT1A1_N3_051010Run01",
+    "OY_GSTA1_manglende_HL_010910Run01"
+   ]
+  },
+  {
+   "id": 15,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 18,
+   "centroid": [
+    -0.963,
+    -1.143
+   ],
+   "spread": [
+    0.032,
+    0.045
+   ],
+   "fam": {
+    "2>1": 0.1562,
+    "2>3": 0.017,
+    "2>4": 0.072
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     18
+    ]
+   ],
+   "years": [],
+   "folders": [
+    "Backup MegaBACE/MB2/311217",
+    "Liver_data"
+   ],
+   "examples": [
+    "L170_P1F1_STD_171115Run01",
+    "M231_S16_P2F6_STD_221015Run01",
+    "Met231_S51_P9F14_191115Run01",
+    "N170_S46_P1F1_STD_211215Run01",
+    "T170_S7_P9F14_STD_021215Run01"
+   ]
+  },
+  {
+   "id": 16,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 77,
+   "centroid": [
+    -1.236,
+    -1.507
+   ],
+   "spread": [
+    0.09,
+    0.101
+   ],
+   "fam": {
+    "2>1": 0.1447,
+    "2>3": 0.0083,
+    "2>4": 0.0311
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     77
+    ]
+   ],
+   "years": [
+    [
+     "2007",
+     3
+    ],
+    [
+     "2008",
+     1
+    ],
+    [
+     "2018",
+     5
+    ],
+    [
+     "2020",
+     1
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2/311217",
+    "Liver_MB1",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/2nd_PCR_optimisation",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/MB2_D_110511/Old DATA"
+   ],
+   "examples": [
+    "L170_S26_P2F15_STD_031215Run01",
+    "Met231_S66_P9F14_STD_081215Run02",
+    "T231_S7_P1F1_STD_071215Run01",
+    "optp8_220111_run1Run01",
+    "p9_210111_run2Run01"
+   ]
+  },
+  {
+   "id": 17,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 23,
+   "centroid": [
+    -0.132,
+    -1.127
+   ],
+   "spread": [
+    0.041,
+    0.042
+   ],
+   "fam": {
+    "2>1": 0.115,
+    "2>3": 0.0834,
+    "2>4": 0.0746
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     23
+    ]
+   ],
+   "years": [
+    [
+     "2008",
+     1
+    ],
+    [
+     "2009",
+     1
+    ],
+    [
+     "2011",
+     1
+    ],
+    [
+     "2012",
+     2
+    ],
+    [
+     "2013",
+     13
+    ],
+    [
+     "2020",
+     1
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_14_05_13",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_17_9_13",
+    "MagaBace2_Paulo/Data_20_03_14",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_11_02_13"
+   ],
+   "examples": [
+    "041212_cell_id_pl_03Run01",
+    "180213_cell_id_p329-334+324+325Run01",
+    "250413_cell_id_p343-350+4pr\u00f8verRun01",
+    "290513_cell_id_torben_pA5-C9Run01",
+    "030309Run01"
+   ]
+  },
+  {
+   "id": 18,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 450,
+   "centroid": [
+    -0.616,
+    -1.654
+   ],
+   "spread": [
+    0.171,
+    0.132
+   ],
+   "fam": {
+    "2>1": 0.0591,
+    "2>3": 0.0088,
+    "2>4": 0.0222
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     441
+    ],
+    [
+     "GT DyeSet1 (ET-ROX;FAM;HEX;TET)",
+     9
+    ]
+   ],
+   "years": [
+    [
+     "2009",
+     8
+    ],
+    [
+     "2010",
+     8
+    ],
+    [
+     "2011",
+     18
+    ],
+    [
+     "2012",
+     118
+    ],
+    [
+     "2013",
+     78
+    ],
+    [
+     "2014",
+     17
+    ],
+    [
+     "2020",
+     72
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/OLD DATA MB2",
+    "OY",
+    "MagaBace2_Paulo/Data_20_03_14",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_11_02_13"
+   ],
+   "examples": [
+    "051212_rs1476278_pl_A_59-56CRun01",
+    "250913_SSL_trap_assay_#2Run01",
+    "190312Run08",
+    "120912_rs1412829_pl_3Run01",
+    "171213_SNP1_02_p7_DRun01"
+   ]
+  },
+  {
+   "id": 19,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 37,
+   "centroid": [
+    -0.37,
+    -1.308
+   ],
+   "spread": [
+    0.034,
+    0.051
+   ],
+   "fam": {
+    "2>1": 0.0862,
+    "2>3": 0.0368,
+    "2>4": 0.0492
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     36
+    ],
+    [
+     "GT DyeSet1 (ET-ROX;FAM;HEX;TET)",
+     1
+    ]
+   ],
+   "years": [
+    [
+     "2007",
+     4
+    ],
+    [
+     "2008",
+     14
+    ],
+    [
+     "2009",
+     8
+    ],
+    [
+     "2012",
+     1
+    ],
+    [
+     "2013",
+     5
+    ],
+    [
+     "2020",
+     3
+    ],
+    [
+     "2022",
+     1
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr/JulAug2008",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr/MaiJun2008",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr/November2007"
+   ],
+   "examples": [
+    "171212_cell_idRun01",
+    "cell_id_29.05.12_gf\u00f8Run01",
+    "260209Run02",
+    "230708Run02",
+    "170408Run01"
+   ]
+  },
+  {
+   "id": 20,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 15,
+   "centroid": [
+    -1.089,
+    -1.5
+   ],
+   "spread": [
+    0.038,
+    0.022
+   ],
+   "fam": {
+    "2>1": 0.0307,
+    "2>3": 0.0026,
+    "2>4": 0.0316
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     15
+    ]
+   ],
+   "years": [
+    [
+     "2002",
+     1
+    ],
+    [
+     "2012",
+     1
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/Pools",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/2nd_PCR_optimisation",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Data_MB1/Data",
+    "limoncello-data/from_mybook/D_disk/Old_MegaBAC_data/D_130812/Old data_1903_3107"
+   ],
+   "examples": [
+    "04110211Plate14SNP4Run01",
+    "optp4_210111_run1Run01",
+    "p13_210111_run1Run01",
+    "p15_230111_run2Run01",
+    "p7_200111_run1Run01"
+   ]
+  },
+  {
+   "id": 21,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 22,
+   "centroid": [
+    -0.948,
+    -1.528
+   ],
+   "spread": [
+    0.028,
+    0.036
+   ],
+   "fam": {
+    "2>1": 0.1668,
+    "2>3": 0.0187,
+    "2>4": 0.0297
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     22
+    ]
+   ],
+   "years": [
+    [
+     "2012",
+     1
+    ],
+    [
+     "2020",
+     2
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/Testis",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/Pools",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Data_MB1/Data",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/OLD DATA MB2"
+   ],
+   "examples": [
+    "17112011Plate1Run01",
+    "p31_260111_run1Run01",
+    "p6_200111_run2Run01",
+    "Testis5_3D_S16_P2F1_STD_220115Run01",
+    "Testis5_3D_S3_P2F1_STD_160115Run02"
+   ]
+  },
+  {
+   "id": 22,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 9,
+   "centroid": [
+    -0.12,
+    -1.278
+   ],
+   "spread": [
+    0.026,
+    0.02
+   ],
+   "fam": {
+    "2>1": 0.0234,
+    "2>3": 0.0165,
+    "2>4": 0.0527
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     9
+    ]
+   ],
+   "years": [
+    [
+     "2011",
+     1
+    ],
+    [
+     "2012",
+     4
+    ],
+    [
+     "2013",
+     2
+    ],
+    [
+     "2020",
+     1
+    ]
+   ],
+   "folders": [
+    "MagaBace2_Paulo/Data_11_02_13",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Data_MB1/Data",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_17_9_13",
+    "MagaBace2_Paulo/Data_12_12_13"
+   ],
+   "examples": [
+    "Cell_id_test_av_ILS600Run01",
+    "010711cellidRun01",
+    "21122011mb2gf\u00f8Cell_IDRun01",
+    "291012_rs2736100_pl_08_55-52C_genRun01",
+    "291012_rs2736100_pl_10_55-52C_genRun01"
+   ]
+  },
+  {
+   "id": 23,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 20,
+   "centroid": [
+    -1.965,
+    -1.754
+   ],
+   "spread": [
+    0.037,
+    0.042
+   ],
+   "fam": {
+    "2>1": 0.1609,
+    "2>3": 0.0018,
+    "2>4": 0.0176
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     20
+    ]
+   ],
+   "years": [
+    [
+     "2018",
+     1
+    ],
+    [
+     "2020",
+     1
+    ]
+   ],
+   "folders": [
+    "MB_80gb/Data_31_12_15",
+    "MagaBace2_Paulo/Data",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/OLD DATA MB2",
+    "Backup MegaBACE/data"
+   ],
+   "examples": [
+    "26042012Plate1Run01",
+    "L170_S1_P2F15_STD_261115Run01",
+    "Met231_S11_P5F6_STD_091115Run01",
+    "Met231_S66_P5F6_STD_081215Run03",
+    "Met231_S66_P9F14_STD_091215Run04"
+   ]
+  },
+  {
+   "id": 24,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 17,
+   "centroid": [
+    -1.06,
+    -1.686
+   ],
+   "spread": [
+    0.033,
+    0.042
+   ],
+   "fam": {
+    "2>1": 0.1649,
+    "2>3": 0.0145,
+    "2>4": 0.0206
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     13
+    ],
+    [
+     "GT DyeSet1 (ET-ROX;FAM;HEX;TET)",
+     4
+    ]
+   ],
+   "years": [
+    [
+     "2006",
+     1
+    ],
+    [
+     "2008",
+     1
+    ],
+    [
+     "2020",
+     3
+    ]
+   ],
+   "folders": [
+    "Liver_MB1",
+    "Backup MegaBACE/Testis",
+    "MagaBace2_Paulo/Data_11_02_13",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr"
+   ],
+   "examples": [
+    "111208Run01",
+    "Testis5_3D_S18_PF2_STD_230115Run01",
+    "Testis5_Plate1_P2F1_STD_111214Run01",
+    "Liver14_Plate2_P2F1_STD_240215Run01",
+    "Liver17_Plate3_P2F2_STD_191214Run01"
+   ]
+  },
+  {
+   "id": 25,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 13,
+   "centroid": [
+    -0.844,
+    -1.458
+   ],
+   "spread": [
+    0.023,
+    0.031
+   ],
+   "fam": {
+    "2>1": 0.1722,
+    "2>3": 0.024,
+    "2>4": 0.0348
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     12
+    ],
+    [
+     "GT DyeSet1 (ET-ROX;FAM;HEX;TET)",
+     1
+    ]
+   ],
+   "years": [
+    [
+     "2010",
+     1
+    ],
+    [
+     "2020",
+     1
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/Testis",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/Pools",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr",
+    "Liver_MB1"
+   ],
+   "examples": [
+    "231210Run02",
+    "p7_200111_run2Run01",
+    "Testis5_3D_S22_P2F1_STD_040215Run01",
+    "Testis5_3D_S24_P2F1_STD_040215Run01",
+    "Testis5_3D_S3_P2F2_STD_160115Run01"
+   ]
+  },
+  {
+   "id": 26,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 7,
+   "centroid": [
+    -1.149,
+    -1.762
+   ],
+   "spread": [
+    0.02,
+    0.024
+   ],
+   "fam": {
+    "2>1": 0.1498,
+    "2>3": 0.0107,
+    "2>4": 0.0173
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     7
+    ]
+   ],
+   "years": [
+    [
+     "2012",
+     1
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/Testis",
+    "Liver_MB1",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/OLD DATA MB2",
+    "MagaBace2_Paulo/Data_24_03_15"
+   ],
+   "examples": [
+    "080312Run02",
+    "Testis5_3D_S16_P2F2_STD_220115Run02",
+    "Testis5_Plate2_P2F1_STD_111214Run03",
+    "Testis5_Plate3_P2F1_STD_121214Run01",
+    "Liver10_Plate1_P2F2_STD_130115Run02"
+   ]
+  },
+  {
+   "id": 27,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 4,
+   "centroid": [
+    -1.036,
+    -1.261
+   ],
+   "spread": [
+    0.02,
+    0.02
+   ],
+   "fam": {
+    "2>1": 0.143,
+    "2>3": 0.0132,
+    "2>4": 0.0548
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     4
+    ]
+   ],
+   "years": [],
+   "folders": [
+    "Backup MegaBACE/MB2/311217",
+    "Liver_MB1"
+   ],
+   "examples": [
+    "N170_S56_P1F1_STD_061115Run01",
+    "Norm231_S6_P2F6_STD_221015Run01",
+    "T29_S56_P2F1_STD_211015Run01",
+    "Liver5_Plate2_P1F15_STD_250215Run01"
+   ]
+  },
+  {
+   "id": 28,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 21,
+   "centroid": [
+    -1.448,
+    -1.223
+   ],
+   "spread": [
+    0.03,
+    0.037
+   ],
+   "fam": {
+    "2>1": 0.1718,
+    "2>3": 0.0061,
+    "2>4": 0.0598
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     21
+    ]
+   ],
+   "years": [],
+   "folders": [
+    "MB_80gb/Data_31_12_15",
+    "MagaBace2_Paulo/Data",
+    "Liver_MB1"
+   ],
+   "examples": [
+    "Liver13_S41_P1F15_STD_160915Run01",
+    "M231_S11_P2F6_STD_221015Run01",
+    "M231_S61_P2F6_STD_231015Run01",
+    "N170_S16_P1F1_STD_271115Run02",
+    "Norm231_S6_P9F14_STD_051115Run01"
+   ]
+  },
+  {
+   "id": 29,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 8,
+   "centroid": [
+    -1.315,
+    -1.096
+   ],
+   "spread": [
+    0.024,
+    0.02
+   ],
+   "fam": {
+    "2>1": 0.1765,
+    "2>3": 0.0086,
+    "2>4": 0.0801
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     8
+    ]
+   ],
+   "years": [],
+   "folders": [
+    "MagaBace2_Paulo/Data",
+    "MB_80gb/Data_31_12_15"
+   ],
+   "examples": [
+    "M231_S1_P5F6_STD_300915Run01",
+    "Met231_S11_P9F14_STD_051115Run01",
+    "N170_S21_P1F1_STD_re_021215Run01",
+    "N170_S31_P2F15_STD_261115Run01",
+    "T170_S1_P1F1_STD_291015Run01"
+   ]
+  },
+  {
+   "id": 30,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 10,
+   "centroid": [
+    -0.198,
+    -1.358
+   ],
+   "spread": [
+    0.027,
+    0.023
+   ],
+   "fam": {
+    "2>1": 0.0227,
+    "2>3": 0.0144,
+    "2>4": 0.0439
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     9
+    ],
+    [
+     "GT DyeSet1 (ET-ROX;FAM;HEX;TET)",
+     1
+    ]
+   ],
+   "years": [
+    [
+     "2012",
+     5
+    ],
+    [
+     "2013",
+     2
+    ],
+    [
+     "2014",
+     1
+    ],
+    [
+     "2020",
+     1
+    ]
+   ],
+   "folders": [
+    "MagaBace2_Paulo/Data_11_02_13",
+    "MagaBace2_Paulo/Data_20_03_14"
+   ],
+   "examples": [
+    "06092012rs6010620_pl10Run01",
+    "211112_rs3742569_pl_01_58-55CRun01",
+    "231112_rs1412829_pl_rest_50-47CRun01",
+    "060114_SNP1_00_p4Run01",
+    "171213_SNP4_02_p8_BRun01"
+   ]
+  },
+  {
+   "id": 31,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 25,
+   "centroid": [
+    -0.971,
+    -2.081
+   ],
+   "spread": [
+    0.033,
+    0.042
+   ],
+   "fam": {
+    "2>1": 0.035,
+    "2>3": 0.0037,
+    "2>4": 0.0083
+   },
+   "stated": [
+    [
+     "GT DyeSet1 (ET-ROX;FAM;HEX;TET)",
+     20
+    ],
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     5
+    ]
+   ],
+   "years": [
+    [
+     "2013",
+     8
+    ],
+    [
+     "2020",
+     2
+    ],
+    [
+     "2029",
+     1
+    ]
+   ],
+   "folders": [
+    "MagaBace2_Paulo/Data_11_09_13",
+    "MagaBace2_Paulo/Data_12_12_13"
+   ],
+   "examples": [
+    "270529013brafpl2stdV600EMB1Run01",
+    "280513MB!ATKBrafplate2_stdV600DRun02",
+    "Pre1Frag3_STD_120613Run01",
+    "Pre6Frag7_STD_100613Run01",
+    "19092013ATKMB1Kras_skyllevannRun01"
+   ]
+  },
+  {
+   "id": 32,
+   "name": "",
+   "laser": "green+blue",
+   "n_runs": 9,
+   "centroid": [
+    -1.742,
+    -2.523
+   ],
+   "spread": [
+    0.033,
+    0.023
+   ],
+   "fam": {
+    "2>1": 0.1381,
+    "2>3": 0.0025,
+    "2>4": 0.003
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     9
+    ]
+   ],
+   "years": [
+    [
+     "2010",
+     1
+    ],
+    [
+     "2019",
+     2
+    ],
+    [
+     "2020",
+     6
+    ]
+   ],
+   "folders": [
+    "2019-2023/280519_181119",
+    "limoncello-data/from_mybook/Alt_fra_160GB/EPFL/EPFL",
+    "limoncello-data/from_mybook/Alt_fra_160GB/Files from ScanDisk",
+    "limoncello-data/from_mybook/Alt_fra_160GB/Files from ScanDisk/PTEN"
+   ],
+   "examples": [
+    "280519_MIT149_P1F16_STDRun01",
+    "280519_MIT192_P1F16_STDRun01",
+    "270910Run03",
+    "280220_EPFL_Mamps1Run01",
+    "280220_EPFL_Mamps2Run01"
+   ]
+  },
+  {
+   "id": 33,
+   "name": "green laser left off (set to Green And Blue)",
+   "laser": "green-off",
+   "n_runs": 98,
+   "centroid": [
+    0.0,
+    0.0
+   ],
+   "spread": [
+    0.02,
+    0.02
+   ],
+   "fam": {
+    "2>1": 0.6151,
+    "2>3": 0.0005,
+    "2>4": 0.0005
+   },
+   "stated": [
+    [
+     "GT DyeSet2 (ET-ROX;FAM;NED;HEX)",
+     98
+    ]
+   ],
+   "years": [
+    [
+     "2009",
+     1
+    ],
+    [
+     "2010",
+     40
+    ],
+    [
+     "2011",
+     2
+    ],
+    [
+     "2012",
+     5
+    ],
+    [
+     "2013",
+     2
+    ],
+    [
+     "2014",
+     1
+    ],
+    [
+     "2018",
+     2
+    ],
+    [
+     "2019",
+     1
+    ],
+    [
+     "2020",
+     9
+    ],
+    [
+     "2023",
+     4
+    ]
+   ],
+   "folders": [
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/DataVr",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/MB2_D_110511/Old DATA",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/ALL RUNs Backup/Data_11_02_13",
+    "Backup MegaBACE/MB2_ALL_DATA_240215/Data_MB1/Data"
+   ],
+   "examples": [
+    "090323_test_new_laserRun01",
+    "15112011Plate1Run01",
+    "150110_OY_CYBA_OY9_MB2_Run01",
+    "220110_OY_CYBA_T1_1_59gr_MB2_Run01",
+    "OY_GSTT1_T10run2_160610Run02"
+   ]
+  }
+ ]
+}
