@@ -154,6 +154,8 @@ class ReviewWindow(tk.Toplevel):
         eb = ttk.Combobox(top, textvariable=self.engine_var, state="readonly", width=7, values=ENGINES)
         eb.pack(side=tk.LEFT, padx=6)
         eb.bind("<<ComboboxSelected>>", lambda e: self.set_engine(self.engine_var.get()))
+        self.btn_swap = ttk.Button(top, text="Swap wild type", command=self.swap_wt, state="disabled")
+        self.btn_swap.pack(side=tk.LEFT, padx=6)
         ttk.Button(top, text="Save table…", command=self.save_table).pack(side=tk.RIGHT)
         ttk.Button(top, text="Optics card…", command=self.show_optics).pack(side=tk.RIGHT, padx=(0, 6))
         self.progress = ttk.Label(top, text="")
@@ -198,7 +200,8 @@ class ReviewWindow(tk.Toplevel):
             c.create_oval(2, 2, 12, 12, fill=CALL_COLOR[call], outline="#8a8f98")
             c.pack(side=tk.LEFT)
             ttk.Label(row_, text=call).pack(side=tk.LEFT, padx=(2, 8))
-        ttk.Label(left, text="Engine call = fill.  Reviewed = green ring.",
+        ttk.Label(left, text="Engine call = fill.  Reviewed = green ring.  "
+                             "Purple dot: a peak no standard band explains.", wraplength=330,
                   foreground="#5b616b").pack(anchor="w", pady=(2, 10))
         self.info = tk.Text(left, width=44, height=22, wrap="word", relief="flat",
                             bg=ttk.Style(self).lookup("TFrame", "background") or self.cget("bg"),
@@ -273,12 +276,17 @@ class ReviewWindow(tk.Toplevel):
             profs = [t["prof"] for t in (T or {}).values() if "prof" in t]
             self.band[name] = np.percentile(profs, [10, 50, 90], axis=0) if len(profs) >= 12 else None
         self.run = name
+        pm = self.plate.get(name) if self.engine_used.get(name) == "gen-2" else None
+        self.btn_swap.config(state="normal" if getattr(pm, "mode", "") == "pattern" else "disabled")
         wells = [w for w in E.WELLS if w in self.scored[name]]
         todo = [w for w in wells if not self.review_of(w)]
         self.show(todo[0] if todo else wells[0])
 
     def _score(self, run):
         """(results, engine used, why gen-2 was not used, gen-1's traces)."""
+        if G.is_preamp_check(run):
+            return {}, "", ("a preamp check (CE at 27 °C, no cycling) to see whether there is "
+                            "template; not a CTCE run, so no mutations to call"), None
         why = ""
         if self.engine_pref in ("auto", "gen-2"):
             pm, res, why = G.review_run(run)
@@ -289,6 +297,24 @@ class ReviewWindow(tk.Toplevel):
                 return {}, "gen-2", f"gen-2 cannot score this run: {why}", None
         T = E.load_run(run)
         return E.score_run(run, model=self.model, T=T), "gen-1", why, T
+
+    def swap_wt(self):
+        """Pattern mode: the other homoduplex is the wild type.  CTCE cannot
+        tell which one is (that depends on the base change), and a clonal
+        tumour has both in every well; the choice is kept for the run."""
+        import ctce_pattern as P
+        pm = self.plate.get(self.run)
+        if self.correcting or getattr(pm, "mode", "") != "pattern":
+            return
+        new = 1 - pm.wt
+        if not messagebox.askyesno(
+                "CTCE review", f"Make S{new + 1} the wild type and S{pm.wt + 1} the mutant "
+                f"homoduplex for {self.run}?  Every fraction becomes 1 − its present value.",
+                parent=self):
+            return
+        P.save_wt_choice(self.run, new)
+        self.scored[self.run] = P.set_wt(pm._T, pm, new)
+        self.show(self.well)
 
     def set_engine(self, engine):
         """Rescore the run with another engine (auto, gen-2, gen-1)."""
@@ -375,6 +401,9 @@ class ReviewWindow(tk.Toplevel):
                 outline = "#10131a" if w == self.well else "#8a8f98"
                 c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline=outline,
                               width=3 if w == self.well else 1)
+                if r_ and r_.get("novel") and r_["call"] != "novel variant":   # other variant too
+                    c.create_oval(x + 3, y - r - 1, x + r + 1, y - 3, fill=CALL_COLOR["novel variant"],
+                                  outline="white")
                 if rev and rev.get("verdict") == "wrong":
                     c.create_text(x, y, text="✗", fill="white" if fill not in ("#d9dce1", "#ffffff") else "#10131a",
                                   font=("TkDefaultFont", 8, "bold"))
