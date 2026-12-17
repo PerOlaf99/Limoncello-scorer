@@ -20,7 +20,7 @@ def _g(x, c, h, w):
     return h * np.exp(-0.5 * ((x - c) / w) ** 2)
 
 
-def _well(frac, rng, novel=False):
+def _well(frac, rng, novel=False, sample_shift=0.0):
     """One LCM spot with mutant fraction *frac*; mass action gives the four
     duplexes.  Each gap of the capillary stretches on its own (temperature)."""
     x = np.arange(N, dtype=float)
@@ -32,7 +32,7 @@ def _well(frac, rng, novel=False):
     tot = 120000.0
     sample = np.zeros(N)
     for s_, x0 in zip(shares, pos):
-        sample += _g(x, x0, tot * s_ / 2, 4)
+        sample += _g(x, x0 + sample_shift, tot * s_ / 2, 4)
     sample += _g(x, pos[0] - 420 + rng.normal(0, 10), 30000, 5)      # primer: no standard
     if novel:                                     # another variant, between P2 and P3
         sample += _g(x, pos[1] + 0.5 * g[1], 0.3 * sample.max(), 4)
@@ -114,3 +114,13 @@ def test_pattern_needs_a_standard():
         t["A"][:, 2:] = rng.normal(0, 8, (N, 2))         # no standard at all
     pm, data = P.plate_model(T, [3, 4])
     assert pm is None
+
+
+def test_a_sample_off_its_standard_is_refused():
+    """A failed run (Testis5 S3 P2F2 150115Run01): the sample's duplexes do
+    not run on the standard's, so there is nothing to read them against."""
+    rng = np.random.default_rng(5)
+    T = {f"{'ABCDEFGH'[i // 12]}{i % 12 + 1:02d}": _well([0.0, 0.3, 0.6][i % 3], rng, sample_shift=-150.0)
+         for i in range(96)}
+    pm, data = P.plate_model(T, [3, 4])
+    assert pm is None and "does not run on its standard" in data["why"]

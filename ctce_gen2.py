@@ -938,6 +938,8 @@ def review_run(folder, channels="card", T=None):
         if pp is not None:
             pp._T = T                    # kept for the review's Swap wild type
             return pp, P.well_results(T, pp, data), ""
+        if data.get("why"):
+            return None, {}, data["why"]
         if pm is None:
             return None, {}, "the internal standard was not found on this plate"
         return None, {}, ("the standard's bands do not follow one ruler, and its four product "

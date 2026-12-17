@@ -63,6 +63,9 @@ OTHER_WIN = (-0.15, 1.6)  # ... between these places on the P1 -> P4 ruler
 OTHER_BW = 0.03          # ruler units: peaks of several wells this close are one species
 OTHER_WELLS = 3          # a recurring species is seen in at least this many wells
 CLIP = E.SAT
+MIN_COELUTE = 0.42       # share of the strong sample peaks on a standard peak: below it the
+                         # sample does not run on its standard (a failed run: 38 %; good plates
+                         # 47-88 % -- late testis runs carry much FAM-only primer among them)
 PLATES_FILE = "ctce_plates.json"
 
 
@@ -127,6 +130,20 @@ def _traces(T, chs):
         c["smp"] = [x for x in c["smp_all"] if E.fwhm(c["f"], x) <= lim]
         c["lim"] = lim
     return C
+
+
+def coelution(C, off) -> float:
+    """Share of the wells' strong sample peaks that sit on a standard peak."""
+    n = hit = 0
+    for c in C.values():
+        if not c["smp"] or not c["std"]:
+            continue
+        f = c["f"]
+        p = np.array(c["std"])
+        for x in sorted(c["smp"], key=lambda x: -f[x])[:4]:
+            n += 1
+            hit += float(np.min(np.abs(p - (x - off)))) <= CO
+    return hit / n if n else 0.0
 
 
 def _dye_offset(C) -> float:
@@ -288,6 +305,10 @@ def plate_model(T, channels, wt=None) -> Tuple[Optional[G.PlateModel], Dict[str,
     else the plate's guess.  Returns (PlateModel, per-well data) or (None, {})."""
     C = _traces(T, list(channels))
     off = _dye_offset(C)
+    co = coelution(C, off)
+    if co < MIN_COELUTE:
+        return None, dict(why=f"the sample does not run on its standard ({100 * co:.0f} % of its "
+                              f"strong peaks on a standard peak; good plates 47-88 %) -- a failed run?")
     Q, gaps, prof = fit_quads(C, off)
     if not Q:
         return None, {}
