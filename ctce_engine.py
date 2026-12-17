@@ -10,7 +10,8 @@ Nothing here is specific to one fragment or to a temperature.  Per run:
    median main peak (taken over the wells above 300 counts, so a
    mostly empty plate does not lower it); low product: a main peak under
    5,000 counts is never called mutant -- poor PCR gives artefacts that look
-   like duplexes;
+   like duplexes; a mutant needs a heteroduplex pair: without one the well
+   is wild type, whatever the model says;
 3. saturation repair: a saturated main peak's height and area are rebuilt
    from the unsaturated channel FAM bleeds into best (whichever of Ch1,
    Ch3, Ch4 tracks the signal best; the internal standard's and the
@@ -665,6 +666,12 @@ def score_run(folder, model="default", col=SIG, T=None) -> Dict[str, Dict[str, A
                 expect = het ** 2 / max(main["area"], 1e-9)
                 if expect > 0 and 1 / 3 <= q["area"] / expect <= 3:
                     peaks.append(D.set_role(q, "A/A", 0))
+        if res["call"] == "mutant" and not any(q.get("strand") in (1, 2, 3) for q in peaks):
+            # a mutant always forms heteroduplexes with the wild type: a second
+            # peak without them (common with weak PCR) is not a variant
+            res["call"] = "wild type"
+            res["warnings"].append(f"the model said mutant ({100 * p:.0f} %), but no heteroduplex pair "
+                                   "was found: not a variant")
         used = {p["scan"] for p in peaks}
         res["unusual"] = [int(t["m"] + s[0]) for s in sigs[w] if int(t["m"] + s[0]) not in used]
         peaks.sort(key=lambda p: p["scan"])
