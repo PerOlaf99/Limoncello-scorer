@@ -6,7 +6,9 @@ Nothing here is specific to one fragment or to a temperature.  Per run:
    instrument's channels, never via base letters -- see
    :mod:`megabace_channels`); main peak = tallest peak near
    the run's typical position (middle of the plateau when saturated);
-2. no product: main peak below 10 % of the run's median main peak;
+2. no product: main peak below 300 counts, or below 10 % of the run's
+   median main peak (taken over the wells above 300 counts, so a
+   mostly empty plate does not lower it);
 3. saturation repair: a saturated main peak's height and area are rebuilt
    from the unsaturated channel FAM bleeds into best (whichever of Ch1,
    Ch3, Ch4 tracks the signal best; the internal standard's and the
@@ -58,6 +60,7 @@ OFF = np.arange(-80, 360)          # scans around the main peak that are compare
 SAMPLE_CHANNEL = MC.SAMPLE_CHANNEL  # physical channel of the sample (FAM), 1-based
 SIG = SAMPLE_CHANNEL - 1           # its column in the engine's channel array (Ch1..Ch4)
 NO_PRODUCT_FRAC = 0.10             # main peak below this x run median = no product
+NO_PRODUCT_MIN = 300.0             # counts: a main peak below this is no product on any run
 SAT = 60000                        # raw counts: saturated
 Z_SIG = 5.0                        # robust z for "unusual for this run"
 BG_WIN = 31                        # running-median background window (scans)
@@ -147,6 +150,20 @@ def load_run(folder, col=SIG) -> Dict[str, Dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 # run-level preparation
 # --------------------------------------------------------------------------- #
+def _product_median(heights) -> float:
+    """The run's median main peak over the wells with product (at least
+    NO_PRODUCT_MIN), so a plate that is mostly empty does not pull it down;
+    over all wells when none has."""
+    h = [float(x) for x in heights]
+    good = [x for x in h if x >= NO_PRODUCT_MIN]
+    return float(np.median(good if good else h)) if h else 0.0
+
+
+def is_no_product(h: float, hmed: float) -> bool:
+    """No product: below NO_PRODUCT_MIN, or below NO_PRODUCT_FRAC of the run's median."""
+    return h < NO_PRODUCT_MIN or h < NO_PRODUCT_FRAC * hmed
+
+
 def prepare_run(T: Dict[str, Dict[str, Any]], col=SIG, avoid=None) -> Dict[str, Any]:
     """Main peak, saturation repair and plate statistics, in place on *T*.
     *avoid*: physical channels (1-based) to use for the repair only when no
@@ -156,9 +173,9 @@ def prepare_run(T: Dict[str, Dict[str, Any]], col=SIG, avoid=None) -> Dict[str, 
     for t in T.values():
         t["m"] = main_apex(t["ys"], int(am - 400), int(am + 400))
         t["h"] = t["ys"][t["m"]]
-    hmed = float(np.median([t["h"] for t in T.values()]))
+    hmed = _product_median([t["h"] for t in T.values()])
     for t in T.values():            # late-running main peak: look further, late side only
-        if t["h"] < NO_PRODUCT_FRAC * hmed:
+        if is_no_product(t["h"], hmed):
             q = main_apex(t["ys"], int(am), int(am + 900))
             if t["ys"][q] >= 0.5 * hmed:
                 t["m"] = q
@@ -196,7 +213,8 @@ def prepare_run(T: Dict[str, Dict[str, Any]], col=SIG, avoid=None) -> Dict[str, 
             w = fwhm(t["ys"], m)
             t["Amain"] = float(t["A"][max(0, m - w):m + w + 1, col].sum())
     Hmed = float(np.median([t["H"] for t in T.values()]))
-    nop = {w for w, t in T.items() if t["h"] < NO_PRODUCT_FRAC * hmed}
+    hmed = _product_median([t["h"] for t in T.values()])
+    nop = {w for w, t in T.items() if is_no_product(t["h"], hmed)}
     W = [w for w in T if w not in nop]
     for w in W:
         t = T[w]
@@ -597,7 +615,8 @@ def score_run(folder, model="default", col=SIG, T=None) -> Dict[str, Dict[str, A
                    channel=MC.channel_label(t["optics"], col + 1) if t.get("optics") else f"Ch{col + 1}",
                    _trace=t)
         if nop:
-            res["warnings"].append("no product (main peak below 10 % of the run median)")
+            res["warnings"].append(f"no product (main peak {t['h']:.0f} counts: below {NO_PRODUCT_MIN:.0f}"
+                                   " or 10 % of the run median)")
             out[w] = res
             continue
         main = D.set_role(measure_peak(t, t["m"], col), "wt/wt", 0)

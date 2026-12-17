@@ -190,3 +190,17 @@ def test_review_labels_and_rows():
     assert [(r["well"], r["y"]) for r in rows] == [("A01", 1), ("A02", 0)]
     assert len(rows[0]["x"]) == len(E.FEATURES)
     assert RT.label_of(dict(verdict="unsure")) is None
+
+
+def test_no_product_on_a_mostly_empty_plate():
+    # 80 empty wells (~100 counts) and 16 with product: the median is taken over
+    # the wells with product, so the empty ones are no product
+    hs = [100.0] * 80 + [30000.0] * 16
+    med = E._product_median(hs)
+    assert med == 30000.0
+    assert E.is_no_product(100.0, med) and E.is_no_product(2000.0, med)
+    assert not E.is_no_product(5000.0, med)
+    # a weak but even plate keeps its wells
+    weak = [800.0] * 96
+    assert not E.is_no_product(800.0, E._product_median(weak))
+    assert E.is_no_product(250.0, E._product_median(weak))       # under the floor
