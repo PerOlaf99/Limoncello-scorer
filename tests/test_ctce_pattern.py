@@ -20,12 +20,12 @@ def _g(x, c, h, w):
     return h * np.exp(-0.5 * ((x - c) / w) ** 2)
 
 
-def _well(frac, rng, novel=False, sample_shift=0.0):
+def _well(frac, rng, novel=False, sample_shift=0.0, gap1=(0.85, 1.15)):
     """One LCM spot with mutant fraction *frac*; mass action gives the four
     duplexes.  Each gap of the capillary stretches on its own (temperature)."""
     x = np.arange(N, dtype=float)
     shift = rng.uniform(-150, 150)
-    g = [gp * rng.uniform(0.85, 1.15) for gp in GAPS]
+    g = [gp * rng.uniform(*(gap1 if k == 0 else (0.85, 1.15))) for k, gp in enumerate(GAPS)]
     pos = [P1 + shift] + list(P1 + shift + np.cumsum(g))
     q = frac
     shares = [(1 - q) ** 2, q * q, q * (1 - q), q * (1 - q)]   # wt, mut, het, het
@@ -48,7 +48,8 @@ def _well(frac, rng, novel=False, sample_shift=0.0):
     A[:, 3] = std + 0.023 * sample
     A[:, 2] = 0.1 * A[:, 3]
     A += rng.normal(0, 8, A.shape)
-    return dict(raw=A[:, 1].copy(), A=A, ys=A[:, 1].copy(), col=1, optics=OPTICS, path="")
+    return dict(raw=A[:, 1].copy(), A=A, ys=A[:, 1].copy(), col=1, optics=OPTICS, path="",
+                _pos=[int(round(v)) for v in pos])
 
 
 NOVEL = ("A01", "B05", "C09", "D02")
@@ -124,3 +125,36 @@ def test_a_sample_off_its_standard_is_refused():
          for i in range(96)}
     pm, data = P.plate_model(T, [3, 4])
     assert pm is None and "does not run on its standard" in data["why"]
+
+
+def test_the_operators_marked_bands_are_the_ruler():
+    """MIT149 P1F14: the sample runs 15 scans ahead of its standard, its own
+    bleed in the standard channel sits at offset 0, and the homoduplex gap
+    varies far more than the others.  The operator's marks in row A fix the
+    offset and the gap tolerance; the marked wells keep their bands."""
+    rng = np.random.default_rng(11)
+    T = {f"{'ABCDEFGH'[i // 12]}{i % 12 + 1:02d}": _well(0.0, rng, sample_shift=-15.0, gap1=(0.5, 1.4))
+         for i in range(96)}
+    for t in T.values():
+        t["A"][:, 3] += 0.03 * t["A"][:, 1]          # the sample's bleed, on top of its own
+    marks = {w: tuple(T[w]["_pos"]) for w in T if w.startswith("A")}
+    pm, data = P.plate_model(T, [3, 4], marks=marks)
+    assert pm is not None and data["off"] == pytest.approx(-15, abs=1)
+    for w, q in marks.items():
+        assert data["Q"][w] == q
+    def right(Q):
+        return sum(w in Q and all(abs(a - b) <= 3 for a, b in zip(Q[w], T[w]["_pos"])) for w in T)
+    _, plain = P.plate_model(T, [3, 4])
+    assert right(data["Q"]) >= 85 and right(data["Q"]) >= right(plain["Q"]) + 10   # 88 vs 68
+    assert right(data["Q"]) == len(data["Q"])                                     # none wrong
+    assert any("as you marked them in 12 wells" in n for n in pm.notes)
+
+
+def test_marked_bands_are_read_from_the_mark_library(tmp_path, monkeypatch):
+    import mark_library
+    monkeypatch.setattr(mark_library, "LIBRARY_DIR", tmp_path)
+    mark_library.save_run("RunX", {
+        "A01": {"std": [[2726, "HOM1"], [2778, "HOM2"], [2952, "HET1"], [3053, "HET2"]]},
+        "A02": {"std": [[2737, "HOM1"], [2790, "HOM2"]]},             # not all four: ignored
+        "A03": {"verdict": "wrong"}})
+    assert P.marked_bands("/data/RunX") == {"A01": (2726, 2778, 2952, 3053)}

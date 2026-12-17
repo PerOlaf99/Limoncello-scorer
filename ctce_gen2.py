@@ -952,7 +952,7 @@ def _review_run(folder, channels="card", T=None):
     pm = plate_model(T, channels)
     if pm is None or ruler_failed(pm):
         import ctce_pattern as P
-        pp, data = P.plate_model(T, channels, wt=P.wt_choice(folder))
+        pp, data = P.plate_model(T, channels, wt=P.wt_choice(folder), marks=P.marked_bands(folder))
         if pp is not None:
             pp._T = T                    # kept for the review's Swap wild type
             return pp, P.well_results(T, pp, data), ""

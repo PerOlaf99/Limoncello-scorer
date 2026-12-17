@@ -58,6 +58,7 @@ W_STRONG = 0.3           # score weights: strong bands ...
 W_MASS = 0.03            # ... mass action in the sample ...
 W_STD = 0.1              # ... the standard's band-height pattern
 ITER = 3
+MARK_TOL_MARGIN = 1.25   # marked plates: gap tolerance = the marks' own spread x this
 OTHER_REL = 0.05         # another variant's peak: at least this share of the four's tallest
 OTHER_WIN = (-0.15, 1.6)  # ... between these places on the P1 -> P4 ruler
 OTHER_BW = 0.03          # ruler units: peaks of several wells this close are one species
@@ -102,6 +103,52 @@ def save_wt_choice(run, wt: int) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(path)
+
+
+BAND_LABELS = ("HOM1", "HOM2", "HET1", "HET2")
+
+
+def marked_bands(run) -> Dict[str, Tuple[int, ...]]:
+    """The operator's standard marks for *run* from the mark library: per
+    well the four product bands (HOM1, HOM2, HET1, HET2), in the standard's
+    scans.  Marks are the truth: such a well keeps them."""
+    import mark_library
+    out = {}
+    try:
+        wells = mark_library.load_run(Path(str(run)).name)
+    except Exception:                                           # noqa: BLE001
+        return {}
+    for w, e in wells.items():
+        if not isinstance(e, dict):
+            continue
+        by = {name.upper(): x for x, name in mark_library._as_pairs(e.get("std"))}
+        if all(k in by for k in BAND_LABELS):
+            q = tuple(int(by[k]) for k in BAND_LABELS)
+            if all(b > a for a, b in zip(q, q[1:])):
+                out[w] = q
+    return out
+
+
+def _marked_offset(C, marks) -> Optional[float]:
+    """Sample minus standard, scans, from the wells' strong sample peaks
+    against the operator's marked bands only (not the sample's own bleed in
+    the standard channel, which sits at offset ~0)."""
+    d = []
+    for w, q in marks.items():
+        c = C.get(w)
+        if c is None or not c["smp"]:
+            continue
+        f, p = c["f"], np.array(q, float)
+        for x in sorted(c["smp"], key=lambda x: -f[x])[:4]:
+            v = float(x - p[np.argmin(np.abs(p - x))])
+            if abs(v) <= G.DYE_SHIFT_MAX:
+                d.append(v)
+    if not d:
+        return None
+    h, e = np.histogram(d, bins=np.arange(-G.DYE_SHIFT_MAX, G.DYE_SHIFT_MAX + 1.01, 1.0))
+    k = int(np.argmax(h))
+    c0 = (e[k] + e[k + 1]) / 2
+    return float(np.median([v for v in d if abs(v - c0) <= 2]))
 
 
 def _traces(T, chs):
@@ -198,7 +245,10 @@ def _std_profile(c, q) -> np.ndarray:
     return v - v.mean()
 
 
-def _best_quad(c, cand, off, gaps, prof):
+def _best_quad(c, cand, off, gaps, prof, tol=None):
+    """*tol*: per gap, the allowed factor off the plate's gap after one
+    common stretch (default GAP_TOL for every gap)."""
+    tol = np.full(K - 1, GAP_TOL) if tol is None else np.asarray(tol, float)
     best = None
     f = c["f"]
     for q in itertools.combinations(sorted(cand), K):
@@ -208,7 +258,7 @@ def _best_quad(c, cand, off, gaps, prof):
         st = g.sum() / gaps.sum()
         if not SPAN[0] <= st <= SPAN[1]:
             continue
-        if np.any(np.abs(np.log(g / (st * gaps))) > np.log(GAP_TOL)):
+        if np.any(np.abs(np.log(g / (st * gaps))) > np.log(tol)):
             continue
         sc = float(np.sum((np.log(g / g.sum()) - np.log(gaps / gaps.sum())) ** 2))
         sc -= W_STRONG * sum(np.log(cand[x] + 0.01) for x in q) / K
@@ -227,22 +277,45 @@ def _last_strong(c):
     return xs[-K:] if len(xs) >= K else None
 
 
-def fit_quads(C, off):
+def _marked_tolerance(marks, gaps) -> np.ndarray:
+    """Per gap, the tolerance the operator's marks show: how far each marked
+    well's gap strays from the plate's after one common stretch, with a
+    margin (MARK_TOL_MARGIN); never tighter than GAP_TOL.  Some fragments'
+    homoduplex gap varies far more between capillaries than the others."""
+    r = []
+    for q in marks.values():
+        g = np.diff(q).astype(float)
+        r.append(np.abs(np.log(g / (g.sum() / gaps.sum() * gaps))))
+    worst = np.max(r, 0)
+    return np.maximum(GAP_TOL, np.exp(MARK_TOL_MARGIN * worst))
+
+
+def fit_quads(C, off, marks=None):
     """Each well's four product bands, the plate's gap and band-height
-    patterns."""
-    init = [np.diff(q) for q in (_last_strong(c) for c in C.values() if c["sharp"]) if q]
-    if len(init) < 3:
-        return None, None, None
-    gaps = np.median(init, 0).astype(float)
-    prof = None
+    patterns.  *marks*: {well: four bands} the operator marked; those wells
+    keep them, and they seed the plate's patterns."""
+    marks = {w: q for w, q in (marks or {}).items() if w in C}
+    tol = None
+    if marks:
+        gaps = np.median([np.diff(q) for q in marks.values()], 0).astype(float)
+        prof = np.median([_std_profile(C[w], q) for w, q in marks.items()], 0)
+        tol = _marked_tolerance(marks, gaps)
+    else:
+        init = [np.diff(q) for q in (_last_strong(c) for c in C.values() if c["sharp"]) if q]
+        if len(init) < 3:
+            return None, None, None
+        gaps = np.median(init, 0).astype(float)
+        prof = None
     Q = {}
     for _ in range(ITER):
-        Q = {}
+        Q = dict(marks)
         for w, c in C.items():
+            if w in marks:
+                continue
             cand = _candidates(c, off)
             if len(cand) < K:
                 continue
-            q = _best_quad(c, cand, off, gaps, prof)
+            q = _best_quad(c, cand, off, gaps, prof, tol)
             if q is not None:
                 Q[w] = tuple(int(x) for x in q)
         if len(Q) < 3:
@@ -299,17 +372,22 @@ def _species_name(r, std) -> str:
     return f"{'other' if std else 'novel'} @{r:.2f}"
 
 
-def plate_model(T, channels, wt=None) -> Tuple[Optional[G.PlateModel], Dict[str, Any]]:
+def plate_model(T, channels, wt=None, marks=None) -> Tuple[Optional[G.PlateModel], Dict[str, Any]]:
     """The plate's four product bands and other species, each well mapped
     on them.  *wt*: the homoduplex (0, 1) the operator set as the wild type;
-    else the plate's guess.  Returns (PlateModel, per-well data) or (None, {})."""
+    else the plate's guess.  *marks*: the operator's marked bands per well
+    (marked_bands): kept as they are, and the dye offset is read against
+    them.  Returns (PlateModel, per-well data) or (None, {})."""
     C = _traces(T, list(channels))
-    off = _dye_offset(C)
+    marks = {w: q for w, q in (marks or {}).items() if w in C}
+    off = _marked_offset(C, marks) if marks else None
+    if off is None:
+        off = _dye_offset(C)
     co = coelution(C, off)
-    if co < MIN_COELUTE:
+    if co < MIN_COELUTE and not marks:
         return None, dict(why=f"the sample does not run on its standard ({100 * co:.0f} % of its "
                               f"strong peaks on a standard peak; good plates 47-88 %) -- a failed run?")
-    Q, gaps, prof = fit_quads(C, off)
+    Q, gaps, prof = fit_quads(C, off, marks)
     if not Q:
         return None, {}
     bands = [float(np.median([q[i] for q in Q.values()])) for i in range(K)]
@@ -359,6 +437,9 @@ def plate_model(T, channels, wt=None) -> Tuple[Optional[G.PlateModel], Dict[str,
                                wells=sp["wells"]))
     pm.notes.append(f"pattern mode: standard from a mutant sample; four product bands, "
                     f"gaps {', '.join(f'{g:.0f}' for g in gaps)} scans; dye offset {off:+.0f} scans")
+    if marks:
+        pm.notes.append(f"standard bands as you marked them in {len(marks)} wells "
+                        f"({', '.join(sorted(marks))}); the other wells fitted to their pattern")
     pm._pattern = dict(C=C, Q=Q, H=H, others=others, off=off)
     return pm, pm._pattern
 
