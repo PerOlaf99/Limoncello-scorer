@@ -201,7 +201,8 @@ class ReviewWindow(tk.Toplevel):
             c.pack(side=tk.LEFT)
             ttk.Label(row_, text=call).pack(side=tk.LEFT, padx=(2, 8))
         ttk.Label(left, text="Engine call = fill.  Reviewed = green ring.  "
-                             "Purple dot: a peak no standard band explains.", wraplength=330,
+                             "Purple dot: a peak no standard band explains.  "
+                             "Dark bar: bad current in that capillary.", wraplength=330,
                   foreground="#5b616b").pack(anchor="w", pady=(2, 10))
         self.info = tk.Text(left, width=44, height=22, wrap="word", relief="flat",
                             bg=ttk.Style(self).lookup("TFrame", "background") or self.cget("bg"),
@@ -404,6 +405,8 @@ class ReviewWindow(tk.Toplevel):
                 if r_ and r_.get("novel") and r_["call"] != "novel variant":   # other variant too
                     c.create_oval(x + 3, y - r - 1, x + r + 1, y - 3, fill=CALL_COLOR["novel variant"],
                                   outline="white")
+                if self._current_warning(w):                    # bad current: a dark bar
+                    c.create_rectangle(x - r, y + r - 2, x + r, y + r + 2, fill="#10131a", outline="")
                 if rev and rev.get("verdict") == "wrong":
                     c.create_text(x, y, text="✗", fill="white" if fill not in ("#d9dce1", "#ffffff") else "#10131a",
                                   font=("TkDefaultFont", 8, "bold"))
@@ -568,6 +571,9 @@ class ReviewWindow(tk.Toplevel):
                 for w in D.checks(peaks, D.fit(peaks)):
                     T.insert(tk.END, f"⚠ {w}\n", "warn")
         T.insert(tk.END, "\n")
+        cw = self._current_warning(self.well)
+        if cw:
+            T.insert(tk.END, f"⚠ {cw}\n", "warn")
         if whose == "engine":
             for w in r["warnings"]:
                 T.insert(tk.END, f"⚠ {w}\n", "warn")
@@ -812,6 +818,14 @@ class ReviewWindow(tk.Toplevel):
             self.step(-1)
 
     # ------------------------------------------------------------- table
+    def _current_warning(self, well) -> str:
+        """The optics card's bad-current flag for this well, if any."""
+        cur = (self.optics.get(self.run) or {}).get("current") or {}
+        if well in (cur.get("bad") or []):
+            import current_qc as CQ
+            return CQ.well_warning(cur["wells"][well])
+        return ""
+
     def table_rows(self):
         rows = []
         for w, r in self.scored.get(self.run, {}).items():
@@ -847,7 +861,9 @@ class ReviewWindow(tk.Toplevel):
                     key = role.replace("/", "_").replace(":", "_")
                     row[f"{key}_scan"] = q["scan"] if q else ""
                     row[f"{key}_area"] = round(q["area"]) if q else ""
-            row["warnings"] = "; ".join(r["warnings"])
+            cw = self._current_warning(w)
+            row["bad_current"] = "yes" if cw else ""
+            row["warnings"] = "; ".join(([cw] if cw else []) + list(r["warnings"]))
             rows.append(row)
         return rows
 

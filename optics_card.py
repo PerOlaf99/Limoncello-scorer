@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Optional
 import megabace_channels as MC
 import optics_fingerprint as OF
 
-CARD_VERSION = 2          # 2: the run-start check (a run continued after a stop)
+CARD_VERSION = 3          # 2: the run-start check (a run continued after a stop); 3: current
 GROUPS_PATH = Path(__file__).resolve().parent / "models" / "optics_groups.json"
 
 GREEN_OFF = 0.001        # FAM into Ch3 and Ch4 below this on a green-and-blue run
@@ -246,9 +246,13 @@ def measure(folder, n_wells: int = 32) -> Dict[str, Any]:
     lad = ladder(fp, n)
     import run_restart as RR
     start = RR.check(folder)
+    import current_qc as CQ
+    cur = CQ.measure(folder)
     warn = []
     if start["restart"]:
         warn.append(start["note"])
+    if cur["bad"]:
+        warn.append(CQ.run_warning(cur))
     if las["value"] == "green laser off":
         warn.append("green laser off: no internal standard in this run")
     if sw:
@@ -265,7 +269,7 @@ def measure(folder, n_wells: int = 32) -> Dict[str, Any]:
     return dict(version=CARD_VERSION, run=folder.name, folder=str(folder),
                 measured_at=_dt.datetime.now().isoformat(timespec="seconds"),
                 stated=stated, fingerprint=fp,
-                green_switch=sw, start=start,
+                green_switch=sw, start=start, current=cur,
                 measured=dict(laser=las["value"], filter_group=grp,
                               standard_channel=std["channel"], standard_dye=std["dye"],
                               ladder=lad["value"]),
@@ -397,6 +401,10 @@ def lines(card: Dict[str, Any]) -> List[str]:
     if "standard_dye" in conf:
         out.append(f"{'':<20}    ✓ dye confirmed: {conf['standard_dye']}")
     out.append(row("  ladder", "ladder", m.get("ladder") + (f" -- {notes['ladder']}" if notes.get("ladder") else "")))
+    cu = card.get("current") or {}
+    if cu.get("plate") is not None:
+        out.append(f"{'  run current':<20} plate {cu['plate']:g} µA; "
+                   + (f"bad in {len(cu['bad'])}: {' '.join(cu['bad'])}" if cu.get("bad") else "no capillary under 85 %"))
     sr = card.get("start") or {}
     if sr.get("scan") is not None:
         out.append(f"{'  run start':<20} "
