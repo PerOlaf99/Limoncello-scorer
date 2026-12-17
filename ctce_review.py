@@ -14,6 +14,7 @@ heteroduplexes) and their areas.  For each well:
     B       No product / bad PCR
     U       Can't tell
     ← →     previous / next well
+    D       next well where a scorer's call (Scorer's calls…) differs
 
 View: mouse wheel zooms in time around the cursor, Shift+wheel (or + / −)
 changes the lower panel's height, 0 resets; the toolbar gives box zoom and
@@ -45,6 +46,7 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 import ctce_duplex as D
+import reference_calls as RC
 import ctce_engine as E
 import ctce_gen2 as G
 import mark_library
@@ -107,6 +109,13 @@ class ReviewWindow(tk.Toplevel):
         self.fixed: Dict[int, str] = {}       # scan -> role the operator chose
         self._last_fixed: Dict[int, str] = {}
         self._named = None
+        self.key = None                       # a scorer's calls (reference_calls), if chosen
+        kp = (mark_library.load_prefs() or {}).get("reference_key")
+        if kp and Path(kp).is_file():
+            try:
+                self.key = RC.load(kp)
+            except Exception:                             # noqa: BLE001
+                self.key = None
         self._build()
         self.bind("<Key>", self._key)
         self.after(50, lambda: self.load_run(self.runs[0]) if self.runs else None)
@@ -157,6 +166,7 @@ class ReviewWindow(tk.Toplevel):
         self.btn_swap = ttk.Button(top, text="Swap wild type", command=self.swap_wt, state="disabled")
         self.btn_swap.pack(side=tk.LEFT, padx=6)
         ttk.Button(top, text="Save table…", command=self.save_table).pack(side=tk.RIGHT)
+        ttk.Button(top, text="Scorer's calls…", command=self.choose_key).pack(side=tk.RIGHT, padx=(0, 6))
         ttk.Button(top, text="Optics card…", command=self.show_optics).pack(side=tk.RIGHT, padx=(0, 6))
         self.progress = ttk.Label(top, text="")
         self.progress.pack(side=tk.RIGHT, padx=12)
@@ -202,8 +212,11 @@ class ReviewWindow(tk.Toplevel):
             ttk.Label(row_, text=call).pack(side=tk.LEFT, padx=(2, 8))
         ttk.Label(left, text="Engine call = fill.  Reviewed = green ring.  "
                              "Purple dot: a peak no standard band explains.  "
-                             "Dark bar: bad current in that capillary.", wraplength=330,
-                  foreground="#5b616b").pack(anchor="w", pady=(2, 10))
+                             "Dark bar: bad current in that capillary.  "
+                             "Black corner: the scorer's call differs (D: next one).", wraplength=330,
+                  foreground="#5b616b").pack(anchor="w", pady=(2, 4))
+        self.tally = ttk.Label(left, text="", wraplength=330, foreground="#10131a")
+        self.tally.pack(anchor="w", pady=(0, 6))
         self.info = tk.Text(left, width=44, height=22, wrap="word", relief="flat",
                             bg=ttk.Style(self).lookup("TFrame", "background") or self.cget("bg"),
                             font=("TkDefaultFont", 10))
@@ -387,6 +400,7 @@ class ReviewWindow(tk.Toplevel):
         for j in range(12):
             c.create_text(x0 + j * dx, 8, text=str(j + 1), fill="#5b616b", font=("TkDefaultFont", 8))
         res = self.scored.get(self.run, {})
+        refs = self.refs()
         done = 0
         for i, row in enumerate("ABCDEFGH"):
             c.create_text(8, y0 + i * dy, text=row, fill="#5b616b", font=("TkDefaultFont", 8))
@@ -407,10 +421,20 @@ class ReviewWindow(tk.Toplevel):
                                   outline="white")
                 if self._current_warning(w):                    # bad current: a dark bar
                     c.create_rectangle(x - r, y + r - 2, x + r, y + r + 2, fill="#10131a", outline="")
+                ref = refs.get(w)
+                if ref and r_ and RC.agrees(r_["call"], ref.get("code", "")) is False:
+                    c.create_polygon(x - r - 2, y - r - 2, x - 2, y - r - 2, x - r - 2, y - 2,
+                                     fill="#10131a", outline="white")
                 if rev and rev.get("verdict") == "wrong":
                     c.create_text(x, y, text="✗", fill="white" if fill not in ("#d9dce1", "#ffffff") else "#10131a",
                                   font=("TkDefaultFont", 8, "bold"))
         self.progress.config(text=f"{done} of {len(res)} wells reviewed")
+        if refs:
+            t = RC.tally(res, refs)
+            self.tally.config(text=f"Scorer ({Path(self.key['path']).name}): agrees {t['agree']}, "
+                                   f"differs {t['disagree']}, engine uncertain {t['open']}")
+        else:
+            self.tally.config(text="")
 
     def _peaks_shown(self):
         """(peaks, whose): the operator's corrected peaks while correcting or
@@ -535,6 +559,7 @@ class ReviewWindow(tk.Toplevel):
                          f"{' (internal standard as ruler)' if self.gen2 else ''}\n", "note")
         if self.fallback.get(self.run):
             T.insert(tk.END, f"Gen-2 not used: {self.fallback[self.run]}\n", "warn")
+        self._write_reference(T, r)
         if r.get("channel"):
             T.insert(tk.END, f"Sample: {r['channel']}\n")
         card = self.optics.get(self.run)
@@ -812,10 +837,77 @@ class ReviewWindow(tk.Toplevel):
             self.verdict("bad_pcr")
         elif k in ("u", "U"):
             self.verdict("unsure")
+        elif k in ("d", "D"):
+            self.next_disagreement()
         elif k in ("Right", "Down", "Next"):
             self.step(1)
         elif k in ("Left", "Up", "Prior"):
             self.step(-1)
+
+    # ------------------------------------------------------------- scorer's calls
+    def refs(self, run=None) -> Dict[str, Dict[str, str]]:
+        """{well: key row} of the chosen scorer's calls for this run."""
+        return RC.for_run(self.key, run or self.run or "")
+
+    def choose_key(self):
+        """Scorer's calls…: a key CSV (see reference_calls) shown beside the engine."""
+        path = filedialog.askopenfilename(parent=self, title="A scorer's calls (answer key CSV)",
+                                          filetypes=[("CSV", "*.csv"), ("All files", "*")],
+                                          initialdir=str(Path(self.key["path"]).parent) if self.key else None)
+        if not path:
+            return
+        try:
+            key = RC.load(path)
+        except Exception as exc:                          # noqa: BLE001
+            messagebox.showerror("CTCE review", f"Could not read the key:\n{exc}", parent=self)
+            return
+        self.key = key
+        prefs = mark_library.load_prefs()
+        prefs["reference_key"] = str(path)
+        mark_library.save_prefs(prefs)
+        if self.run and not self.refs():
+            frag, plate = RC.run_ident(self.run)
+            messagebox.showinfo("CTCE review", f"The key has no calls for {self.run}"
+                                f" (fragment {frag or '?'}{', plate ' + plate if plate else ''}).", parent=self)
+        if self.well:
+            self.show(self.well)
+
+    def _write_reference(self, T, r):
+        refs = self.refs()
+        ref = refs.get(self.well)
+        if not refs:
+            return
+        if not ref:
+            T.insert(tk.END, "Scorer: no call for this well\n", "note")
+            return
+        a = RC.agrees(r["call"], ref.get("code", ""))
+        sid = (ref.get("sample_id") or "").strip()
+        T.insert(tk.END, f"Scorer: {RC.text(ref.get('code', '')).upper()}"
+                         f"{'   sample ' + sid if sid else ''}"
+                         f"{'   — differs' if a is False else '   — agrees' if a else ''}\n",
+                 "warn" if a is False else "you" if a else None)
+        extra = "; ".join(v for v in (ref.get("raw_mark", ""), ref.get("note", "")) if v)
+        if extra:
+            T.insert(tk.END, f"   {extra[:160]}\n", "note")
+        dup = RC.duplicate_of(refs, self.well)
+        if dup:
+            rd = self.scored.get(self.run, {}).get(dup) or {}
+            T.insert(tk.END, f"Duplicate {refs[dup].get('sample_id', '').strip()} in {dup}: "
+                             f"engine {rd.get('call', '?')}, scorer {RC.text(refs[dup].get('code', ''))}\n",
+                     "note")
+
+    def next_disagreement(self):
+        """Move to the next well where the engine and the scorer differ."""
+        res, refs = self.scored.get(self.run, {}), self.refs()
+        wells = [w for w in E.WELLS if w in res]
+        if not wells or not refs:
+            return
+        i = wells.index(self.well) if self.well in wells else -1
+        for w in wells[i + 1:] + wells[:i + 1]:
+            if w in refs and RC.agrees(res[w]["call"], refs[w].get("code", "")) is False:
+                self.show(w)
+                return
+        self.progress.config(text="No well where the scorer differs.")
 
     # ------------------------------------------------------------- table
     def _current_warning(self, well) -> str:
@@ -828,6 +920,7 @@ class ReviewWindow(tk.Toplevel):
 
     def table_rows(self):
         rows = []
+        refs = self.refs()
         for w, r in self.scored.get(self.run, {}).items():
             rec = self.review_of(w) or {}
             final = rec.get("peaks") if rec.get("verdict") == "wrong" else r["peaks"]
@@ -861,6 +954,12 @@ class ReviewWindow(tk.Toplevel):
                     key = role.replace("/", "_").replace(":", "_")
                     row[f"{key}_scan"] = q["scan"] if q else ""
                     row[f"{key}_area"] = round(q["area"]) if q else ""
+            ref = refs.get(w)
+            if refs:
+                a = RC.agrees(r["call"], ref.get("code", "")) if ref else None
+                row.update(scorer_code=ref.get("code", "") if ref else "",
+                           scorer_sample=ref.get("sample_id", "") if ref else "",
+                           scorer_agrees="" if a is None else "yes" if a else "no")
             cw = self._current_warning(w)
             row["bad_current"] = "yes" if cw else ""
             row["warnings"] = "; ".join(([cw] if cw else []) + list(r["warnings"]))
