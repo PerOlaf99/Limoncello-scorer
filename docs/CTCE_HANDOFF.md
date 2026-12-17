@@ -1,5 +1,100 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-17: where to pick up (from home)
+
+Branch **`ctce-engine-optics`**, everything pushed (last commit `1e82d80`):
+`git fetch && git switch ctce-engine-optics && git pull`.
+Full suite: 668 passed (`xvfb-run -a .venv/bin/python -m pytest -q`).
+
+**What needs the work PC.** The run data are on the NVMe disk there, and the
+review verdicts are in `library/`, which is not in git (it is in
+`.gitignore`, and the repository is public: keep it that way). At home
+without the disk you can read code and docs, run the tests, and work on
+anything that uses the test data in `tests/`. To review or benchmark runs
+from home, copy the run folders and `library/` to a USB disk first, or
+reach the work PC remotely (see the end of this section).
+
+### Done today
+- **Gen-2 (internal standard)**: a run named STD with the green laser on is
+  looked at for a standard (`fb6793e`); pattern mode refuses a plate whose
+  sample does not run on its standard (`adc51a2`, co-elution under 42 %).
+- **Run-start check** `run_restart.py` (`20cadf5`): a run continued after a
+  SCSI drop-out (no new injection) elutes early; flagged on the optics card.
+- **Bad current** `current_qc.py` (`2b8dc78`): each capillary against the
+  plate's median current, so the CTCE cycling cancels; dead, dropping or
+  spiking capillaries get a dark bar on the map and a warning.
+- **Pool review** `pool_review.py` (`34c2a77`): Auto genotyping ▸ CTCE pool
+  review, for Paulo's Rev3L 2011 pools (two temperatures, run1/run2).
+  Plates hold **two primer sets, rows A-D and rows E-H**, so each half is its
+  own plate (median, neighbours, dye offset).
+- **Scorer's calls in the CTCE review** `reference_calls.py` (`b05f4ed`):
+  load an answer key CSV; the info panel shows the scorer's call and the
+  sample's duplicate, a black corner marks a disagreement, **D** jumps to the
+  next one. Choosing a folder of runs opens them all (`8bf02fb`).
+- **Gen-1 rules from the Lavage key and Per's review** (`334acf7`, `a78d0fc`,
+  `1e82d80`):
+  - no product: main peak under 300 counts, or under 10 % of the run median
+    taken over the wells with product (failed and half-empty plates);
+  - **low product**: main peak under 5,000 counts, never called mutant (the
+    old scoring's cut-off; poor PCR gives duplex-like artefacts);
+  - **no mutant without a heteroduplex pair** (a second peak alone is not a
+    variant); becomes wild type with a warning;
+  - clicks snap to the nearest peak top, not the highest point in reach;
+  - naming clicked peaks: a group near the wild type = homoduplexes, a group
+    clearly further away = heteroduplexes (heteroduplex yield depends on the
+    PCR, so mass action decides only within that).
+
+### Lavage (Christian's 2015 study): state
+- 28 runs `*_Lavage_P#F#[_PlateN]Run01` in
+  `NVMe Disk/MagaBace2_Paulo/Data_24_03_15/`; key
+  `NVMe Disk/limoncello-data/answer_keys/arstad_lavage_scoring.csv`.
+- **No internal standard** (blue laser only): gen-1 scores them.
+- Gen-1 vs the key now: Christian's no-PCR wells caught 297 of 697 (was 124);
+  his WT called mutant 89 (was 157); mutants found 79 of 87, low-fraction 52
+  of 87.
+- About 290 wells are WT in the key only because the paper is blank: they
+  have no signal (P1F13 pl2, P1F16 pl2, P1F7, P1F10, P2F5 pl2, P9F19).
+  Ask whether they were empty and mark them so in the key.
+- **Per reviewed P2F6 plates 1 and 2** (188 wells: 20 mutant, 168 WT; in the
+  work PC's `library/`). Against those, WT called mutant went from 69 at
+  review time to 13 with today's rules.
+- Per's rules for P2F6: the stretch 120-200 scans after the wild type is the
+  fragment's own noise, repeated across the plate, not heteroduplexes; a
+  homoduplex-like shoulder behind the wild type is common (worse with weak
+  PCR) and is not a variant without heteroduplexes.
+- Retraining on the P2F6 verdicts alone (`ctce_retrain.py`) helps little,
+  and it is one fragment: **review a second fragment with real mutants**
+  (P2F2 plate 1 or P1F13 plate 1) before installing a retrained model.
+
+### Rev3L 2011 pools (Paulo): state
+- Runs in `NVMe Disk/Backup MegaBACE/MB2_ALL_DATA_240215/Old Data/Pools/`.
+- The primer order list's names follow the melt-sorted order but each well's
+  sequence is fragment k (k = well position). Run temperatures follow the
+  sequences (urea in the gel lowers melting by about 21 °C).
+- Which fragment is on which plate cannot be recovered without Paulo's notes;
+  pool p1 = "primers 82 and 29" (run comment). Per is asking Paulo.
+- Per's verdicts so far (not yet in the library): 28:D07, 30:E03, 6:F11,
+  6:G03, 2:D11, 2:E05, 2:E06 variant; 2:C01, 2:C03 candidate; 28:F11, 6:F03,
+  6:F09 not.
+
+### Next, in order
+1. Review a second Lavage fragment in the CTCE review (key loaded, **D**),
+   then run `python3 ctce_retrain.py` and compare.
+2. Gen-2 still uses the old relative no-product rule; give it the same floor.
+3. The 5 mutants of the 96 tumours that the heteroduplex-pair rule now drops
+   (its pair search missed their heteroduplexes): look at them.
+4. Rev3L: if Paulo's notes turn up, map fragments to plate halves.
+
+### Working from home
+- Claude Code cannot be reached on the work PC from outside by itself. If
+  the PC is left on and logged in with Claude Code running, Remote Control
+  (`/remote-control` in the session) lets you continue that session from
+  claude.ai or the Claude app; the work then runs on the work PC, with its
+  disks. The analyzer's windows need a screen on that PC, so for the GUI use
+  a remote desktop, or copy the data home.
+- Any other remote access (SSH, VPN, remote desktop) is a question for IT
+  first; do not open ports on a research network on your own.
+
 State of the CTCE species work (`ctce.py`, CTCE window in `sequence_analyzer.py`).
 Everything is on `main`.
 
