@@ -8,7 +8,9 @@ Nothing here is specific to one fragment or to a temperature.  Per run:
    the run's typical position (middle of the plateau when saturated);
 2. no product: main peak below 300 counts, or below 10 % of the run's
    median main peak (taken over the wells above 300 counts, so a
-   mostly empty plate does not lower it);
+   mostly empty plate does not lower it); low product: a main peak under
+   5,000 counts is never called mutant -- poor PCR gives artefacts that look
+   like duplexes;
 3. saturation repair: a saturated main peak's height and area are rebuilt
    from the unsaturated channel FAM bleeds into best (whichever of Ch1,
    Ch3, Ch4 tracks the signal best; the internal standard's and the
@@ -61,6 +63,7 @@ SAMPLE_CHANNEL = MC.SAMPLE_CHANNEL  # physical channel of the sample (FAM), 1-ba
 SIG = SAMPLE_CHANNEL - 1           # its column in the engine's channel array (Ch1..Ch4)
 NO_PRODUCT_FRAC = 0.10             # main peak below this x run median = no product
 NO_PRODUCT_MIN = 300.0             # counts: a main peak below this is no product on any run
+LOW_PRODUCT = 5000.0               # counts: a main peak below this is "low product", never mutant
 SAT = 60000                        # raw counts: saturated
 Z_SIG = 5.0                        # robust z for "unusual for this run"
 BG_WIN = 31                        # running-median background window (scans)
@@ -452,15 +455,32 @@ def add_share(rows):
 # --------------------------------------------------------------------------- #
 # measuring and naming peaks (engine and operator alike)
 # --------------------------------------------------------------------------- #
+def nearest_apex(ys, scan, reach) -> int:
+    """The top of the peak nearest *scan* within *reach* scans -- not the
+    highest point there, so a small peak beside a tall one can be picked."""
+    scan = int(scan)
+    lo, hi = max(0, scan - reach - 1), min(len(ys), scan + reach + 2)
+    if hi - lo < 3:
+        return scan
+    seg = np.asarray(ys[lo:hi], float)
+    top = float(seg.max())
+    idx, _ = find_peaks(seg, prominence=max(0.002 * abs(top), 1e-9))
+    idx = [i for i in idx if abs(lo + i - scan) <= reach]
+    if not idx:
+        inner = seg[1:-1]
+        return lo + 1 + int(np.argmax(inner))
+    return lo + int(min(idx, key=lambda i: (abs(lo + i - scan), -seg[i])))
+
+
 def snap(t, scan, reach=8):
-    """The apex of the signal nearest *scan* (within *reach* scans)."""
+    """The apex of the peak nearest *scan* (within *reach* scans)."""
     ys = t["ys"]
     lo, hi = max(0, int(scan) - reach), min(len(ys), int(scan) + reach + 1)
     if hi <= lo:
         return int(scan)
     if abs(int(scan) - t.get("m", -10 ** 9)) <= reach and t.get("sat"):
         return int(t["m"])
-    return lo + int(np.argmax(ys[lo:hi]))
+    return nearest_apex(ys, scan, reach)
 
 
 def measure_peak(t, scan, col=SIG) -> Dict[str, Any]:
@@ -565,9 +585,11 @@ def default_model():
 # --------------------------------------------------------------------------- #
 # scoring a run
 # --------------------------------------------------------------------------- #
-def _call(p, no_product):
+def _call(p, no_product, h=None):
     if no_product:
         return "no product"
+    if h is not None and h < LOW_PRODUCT:
+        return "low product"
     if p is None:
         return "?"
     if p >= P_MUTANT:
@@ -608,7 +630,7 @@ def score_run(folder, model="default", col=SIG, T=None) -> Dict[str, Dict[str, A
         p = None if nop else (float(P[w]) if w in P else None)
         res = dict(well=w, run=Path(folder).name, path=t["path"], engine=ENGINE_VERSION,
                    model=getattr(model, "version", None), no_product=nop, p_mutant=p,
-                   call=_call(p, nop), main_scan=int(t["m"]), saturated=bool(t["sat"]),
+                   call=_call(p, nop, t["h"]), main_scan=int(t["m"]), saturated=bool(t["sat"]),
                    features={k: f.get(k) for k in FEATURES + ["no_product", "offsets"]},
                    peaks=[], unusual=[], warnings=[], notes=[], fraction=None, fractions={},
                    artefacts=list(f.get("_artefacts") or []),
@@ -619,6 +641,9 @@ def score_run(folder, model="default", col=SIG, T=None) -> Dict[str, Dict[str, A
                                    " or 10 % of the run median)")
             out[w] = res
             continue
+        if res["call"] == "low product":
+            res["warnings"].append(f"low product (main peak {t['h']:.0f} counts, under {LOW_PRODUCT:.0f}):"
+                                   " poor PCR gives artefacts, so no mutant is called")
         main = D.set_role(measure_peak(t, t["m"], col), "wt/wt", 0)
         peaks = [main]
         pair = f.get("_pair")

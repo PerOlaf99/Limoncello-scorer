@@ -1019,8 +1019,8 @@ def _review_run(folder, channels="card", T=None):
 
 
 def snap(f, scan, reach=CLICK_REACH) -> int:
-    lo, hi = max(0, int(scan) - reach), min(len(f), int(scan) + reach + 1)
-    return int(scan) if hi <= lo else lo + int(np.argmax(f[lo:hi]))
+    """A click: the top of the nearest peak within *reach* scans."""
+    return E.nearest_apex(f, scan, reach)
 
 
 def peaks_from_scans(pm, tr, scans, fixed=None) -> List[Dict[str, Any]]:

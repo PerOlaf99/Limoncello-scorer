@@ -204,3 +204,30 @@ def test_no_product_on_a_mostly_empty_plate():
     weak = [800.0] * 96
     assert not E.is_no_product(800.0, E._product_median(weak))
     assert E.is_no_product(250.0, E._product_median(weak))       # under the floor
+
+
+def test_a_click_snaps_to_the_nearest_peak_not_the_tallest():
+    x = np.arange(200, dtype=float)
+    ys = 8000 * np.exp(-0.5 * ((x - 100) / 2) ** 2) + 6600 * np.exp(-0.5 * ((x - 107) / 2) ** 2)
+    t = dict(ys=ys, m=10, sat=False)
+    assert E.snap(t, 106) == 107 and E.snap(t, 109) == 107      # the smaller peak 7 scans away
+    assert E.snap(t, 101) == 100
+    assert E.nearest_apex(np.zeros(50), 20, 6) in range(14, 27)   # flat: somewhere in reach
+
+
+def test_a_mutant_homoduplex_beside_the_wild_type_is_not_a_merged_pair():
+    def pk(s, a):
+        return dict(scan=s, height=a / 4, net_height=a / 4, area=a)
+    for het in (55, 15, 5):        # heteroduplexes as mass action says, and much weaker
+        ps, _ = D.name_peaks([pk(1000, 100), pk(1012, 30), pk(1100, het), pk(1115, het)])
+        assert [D.label(p, True) for p in ps] == ["wild type", "homo A", "het wt·A 1", "het wt·A 2"]
+    # two heteroduplex pairs, no homoduplex: both pairs (the E12 case)
+    ps, _ = D.name_peaks([pk(3024, 234919), pk(3146, 24695), pk(3161, 19517), pk(3168, 16000), pk(3179, 18000)])
+    assert [D.label(p, True) for p in ps][1:] == ["het wt·A 1", "het wt·A 2", "het wt·B 1", "het wt·B 2"]
+
+
+def test_low_product_is_never_called_mutant():
+    assert E._call(0.95, False, 3000.0) == "low product"
+    assert E._call(0.95, False, 20000.0) == "mutant"
+    assert E._call(0.95, True, 100.0) == "no product"
+    assert E._call(0.1, False, None) == "wild type"

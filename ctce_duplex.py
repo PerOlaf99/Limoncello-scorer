@@ -35,6 +35,8 @@ PEN_PARAM = 2.0           # per fitted parameter (one per mutant variant)
 PEN_MERGED = 1.5          # a heteroduplex pair seen as one peak
 PEN_HALF_PAIR = 3.0       # one strand of a heteroduplex pair not seen
 PEN_ORDER = 1.0           # an A/B heteroduplex ahead of a wt/X one
+PEN_NEAR_WT = 1000.0      # a heteroduplex among the homoduplexes near the wild type, or the reverse: a rule
+NEAR_FAR_RATIO = 2.0      # distance jump from the wild type that splits near and far peaks
 MISFIT_RMS = 0.45         # log-area rms above which mass action is flagged
 
 
@@ -274,7 +276,7 @@ def name_peaks(peaks: List[Dict[str, Any]], fixed: Optional[Dict[int, str]] = No
             for p, nm in zip(others, names):
                 set_role(p, *nm)
             f = fit(ps)
-            score = sum(r * r for r in f["resid"]) / SIGMA ** 2 + pen
+            score = sum(r * r for r in f["resid"]) / SIGMA ** 2 + pen + _near_wt_penalty(wt, others)
             if best is None or score < best[0]:
                 best = (score, [(p["duplex"], p["strand"]) for p in others], f)
     if best is None:                     # nothing agrees with the operator: their roles, rest by order
@@ -287,6 +289,30 @@ def name_peaks(peaks: List[Dict[str, Any]], fixed: Optional[Dict[int, str]] = No
     if not fixed:
         _canonical(ps)
     return ps, fit(ps)
+
+
+def _near_wt_penalty(wt, others) -> float:
+    """Homoduplexes (wild type and mutant) run close together, heteroduplexes
+    apart from them.  When the other peaks fall in a group near the wild type
+    and a group clearly further away (distance jumps at least NEAR_FAR_RATIO
+    times), a near peak named heteroduplex and a far one named homoduplex
+    are penalised -- else the fit, with heteroduplexes weaker than mass
+    action says, would rather call a mutant homoduplex a second mutant's
+    merged pair."""
+    if len(others) < 2:
+        return 0.0
+    d = sorted(abs(p["scan"] - wt["scan"]) for p in others)
+    k, ratio = max(((i, d[i] / max(d[i - 1], 1.0)) for i in range(1, len(d))), key=lambda x: x[1])
+    if ratio < NEAR_FAR_RATIO:
+        return 0.0
+    cut = d[k - 1]
+    pen = 0.0
+    for p in others:
+        near = abs(p["scan"] - wt["scan"]) <= cut
+        het = p.get("strand") in (1, 2, 3)
+        if near == het:
+            pen += PEN_NEAR_WT
+    return pen
 
 
 def _canonical(ps):
