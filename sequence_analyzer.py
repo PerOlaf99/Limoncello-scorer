@@ -1336,6 +1336,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         auto_m.add_separator()
         auto_m.add_command(label="CTCE analysis…", command=self.show_ctce)
         auto_m.add_command(label="CTCE review (mutation engine)…", command=self.show_ctce_review)
+        auto_m.add_command(label="CTCE pool review (two temperatures)…", command=self.show_pool_review)
 
         help_m = tk.Menu(self, tearoff=0)
         help_m.add_command(label="User manual…", command=self.show_help, accelerator="F1")
@@ -9046,6 +9047,18 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # the verdicts the review writes
         self._ctce_review_win = ctce_review.ReviewWindow(self, runs,
                                                          library_wells=self._library_wells)
+
+    def show_pool_review(self):
+        """Auto genotyping ▸ CTCE pool review…: pool plates run at two
+        temperatures, judged well by well by eye.  Verdicts go to the mark
+        library."""
+        import pool_review
+        start = sorted({Path(p).parent.parent for p in (self.files or [])})
+        d = filedialog.askdirectory(title="Folder with the pool runs (p<n>_<date>_run1 / _run2)",
+                                    initialdir=str(start[0]) if start else None, parent=self)
+        if not d:
+            return
+        self._pool_review_win = pool_review.PoolReviewWindow(self, d, library_wells=self._library_wells)
 
     def _docs_for_export(self):
         out = []
