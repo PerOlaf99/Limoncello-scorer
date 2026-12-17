@@ -917,6 +917,24 @@ def ruler_failed(pm) -> bool:
 
 
 def review_run(folder, channels="card", T=None):
+    """_review_run, with a note on the plate model when the optics card says
+    the run was continued after a stop (run_restart): the standard on the
+    same plate still reads the sample, but elution times are not comparable
+    with other runs'."""
+    pm, res, why = _review_run(folder, channels, T)
+    if pm is not None:
+        try:
+            import optics_card as OC
+            st = OC.load(folder).get("start") or {}
+        except Exception:                                       # noqa: BLE001
+            st = {}
+        if st.get("restart"):
+            pm.restart = True
+            pm.notes.insert(0, st["note"])    # pattern mode reads its own note last
+    return pm, res, why
+
+
+def _review_run(folder, channels="card", T=None):
     """Score a run for the review window.  Returns (pm, {well: result}, why):
     *pm* None (and *why* the reason) when the run has no usable internal
     standard.  Each result has the keys the review window reads -- call,
