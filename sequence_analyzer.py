@@ -9039,10 +9039,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
         import ctce_review
         runs = sorted({Path(p).parent for p in (self.files or [])})
         if not runs:
-            d = filedialog.askdirectory(title="Run folder to review", parent=self)
+            d = filedialog.askdirectory(title="Run folder to review (or a folder of runs)", parent=self)
             if not d:
                 return
-            runs = [Path(d)]
+            runs = ctce_review.run_folders(d)
+            if not runs:
+                messagebox.showinfo("CTCE review", f"No run folders (with .rsd wells) in {d}.", parent=self)
+                return
         # the analyzer's own cached library dicts, so its later saves keep
         # the verdicts the review writes
         self._ctce_review_win = ctce_review.ReviewWindow(self, runs,

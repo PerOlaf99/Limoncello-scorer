@@ -61,11 +61,20 @@ X_VIEW = (-120, 420)               # default scans shown around the main peak
 ZOOM_PCT = 15.0                    # default height of the lower panel, % of the main peak
 CALL_COLOR = {"mutant": "#c1121f", "homozygous mutant": "#7a0d1a", "novel variant": "#7b2cbf",
               "uncertain": "#ef8a17", "wild type": "#d9dce1",
-              "no product": "#3a3f47", "no call": "#ffffff", "?": "#d9dce1"}
+              "no product": "#3a3f47", "low product": "#8a8f98", "no call": "#ffffff", "?": "#d9dce1"}
 ENGINES = ("auto", "gen-2", "gen-1")   # auto: gen-2 when the run has an internal standard
 STD_COLOR = "#e07b00"                  # the internal standard's trace and band ticks
 VERDICT_TEXT = {"correct": "Correct", "wrong": "Wrong — corrected", "bad_pcr": "No product / bad PCR",
                 "unsure": "Can't tell"}
+
+
+def run_folders(path) -> List[Path]:
+    """The run folders to review for a chosen folder: the folder itself when
+    it holds wells (.rsd), else the run folders directly inside it."""
+    path = Path(path)
+    if any(path.glob("*.rsd")):
+        return [path]
+    return sorted(d for d in path.iterdir() if d.is_dir() and any(d.glob("*.rsd"))) if path.is_dir() else []
 
 
 def _now():
@@ -202,7 +211,7 @@ class ReviewWindow(tk.Toplevel):
         leg = ttk.Frame(left)
         leg.pack(anchor="w")
         for k, call in enumerate(("mutant", "homozygous mutant", "novel variant", "uncertain",
-                                  "wild type", "no product")):
+                                  "wild type", "low product", "no product")):
             if k % 3 == 0:
                 row_ = ttk.Frame(leg)
                 row_.pack(anchor="w")
@@ -273,6 +282,10 @@ class ReviewWindow(tk.Toplevel):
                 messagebox.showerror("CTCE review", f"Could not score {name}:\n{exc}", parent=self)
                 return
             if not res:
+                if used == "gen-1" and len(list(run.glob("*.rsd"))) < 12:
+                    why = "fewer than 12 wells (.rsd files) in this folder: choose a run folder"
+                elif used == "gen-1":
+                    why = f"gen-1 could not score it ({why})" if why else "gen-1 could not score it"
                 messagebox.showinfo("CTCE review", f"{name}: {why or 'too few wells to score.'}",
                                     parent=self)
                 return
@@ -432,7 +445,7 @@ class ReviewWindow(tk.Toplevel):
         if refs:
             t = RC.tally(res, refs)
             self.tally.config(text=f"Scorer ({Path(self.key['path']).name}): agrees {t['agree']}, "
-                                   f"differs {t['disagree']}, engine uncertain {t['open']}")
+                                   f"differs {t['disagree']}, engine uncertain or low product {t['open']}")
         else:
             self.tally.config(text="")
 
@@ -991,7 +1004,12 @@ def main(argv=None):
         d = filedialog.askdirectory(title="Run folder to review")
         if not d:
             return
-        runs = [Path(d)]
+        runs = run_folders(d)
+    else:
+        runs = [r for a in runs for r in run_folders(a)]
+    if not runs:
+        print("No run folders (with .rsd wells) there.")
+        return
     win = ReviewWindow(root, runs)
     win.protocol("WM_DELETE_WINDOW", root.destroy)
     root.mainloop()
