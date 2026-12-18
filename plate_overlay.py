@@ -18,6 +18,8 @@ from typing import Callable, Dict, Optional
 import numpy as np
 
 import snp_genotyping as sg
+import textsize
+from textsize import pt
 
 METHODS = (("piecewise", "Piecewise through the bands"),
            ("affine", "Shift + stretch (affine)"),
@@ -249,7 +251,7 @@ class PlateOverlay:
         handles = [Line2D([], [], color=CALL_COLOURS.get(c, NEW_ALLELE_COLOUR), lw=2)
                    for c in order]
         self.ax.legend(handles, [f"{c} ({counts[c]})" for c in order],
-                       loc="upper right", fontsize=8)
+                       loc="upper right", fontsize=pt(8))
 
     def _draw_empty(self, text):
         self.ax.clear()
@@ -289,7 +291,7 @@ class PlateOverlay:
         self.ax.set_xlabel("scan on the plate's axis" if self._method() != "none" else "scan")
         self._legend(counts)
         self.ax.set_title(f"{run}: {len(data['traces'])} wells, "
-                          f"{self.chan_var.get()} channel", fontsize=10)
+                          f"{self.chan_var.get()} channel", fontsize=pt(10))
         self.fig.tight_layout()
         self.canvas.draw_idle()
         self.note.config(text=data["note"])

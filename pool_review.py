@@ -53,6 +53,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
 
 import mark_library
+import textsize
+from textsize import pt
 
 KEY = "pool_review"
 WELLS = [f"{r}{c:02d}" for r in "ABCDEFGH" for c in range(1, 13)]
@@ -333,7 +335,7 @@ class PoolReviewWindow(tk.Toplevel):
         body.pack(fill=tk.BOTH, expand=True)
         left = ttk.Frame(body)
         left.pack(side=tk.LEFT, fill=tk.Y)
-        self.map = tk.Canvas(left, width=330, height=240, highlightthickness=0, bg="white")
+        self.map = tk.Canvas(left, width=textsize.grow(330), height=textsize.grow(240), highlightthickness=0, bg="white")
         self.map.pack(pady=(4, 4))
         self.map.bind("<Button-1>", self._map_click)
         leg = ttk.Frame(left)
@@ -347,11 +349,11 @@ class PoolReviewWindow(tk.Toplevel):
                              "right half: run 2).", wraplength=330, foreground="#5b616b").pack(anchor="w", pady=(2, 8))
         self.info = tk.Text(left, width=44, height=22, wrap="word", relief="flat",
                             bg=ttk.Style(self).lookup("TFrame", "background") or self.cget("bg"),
-                            font=("TkDefaultFont", 10))
+                            font="TkDefaultFont")
         self.info.pack(fill=tk.Y, expand=True)
-        for tag, kw in {"h": dict(font=("TkDefaultFont", 13, "bold")), "warn": dict(foreground="#c1121f"),
+        for tag, kw in {"h": dict(font="LimH2"), "warn": dict(foreground="#c1121f"),
                         "note": dict(foreground="#5b616b"),
-                        "you": dict(foreground="#1b7f3b", font=("TkDefaultFont", 10, "bold"))}.items():
+                        "you": dict(foreground="#1b7f3b", font="LimBold")}.items():
             self.info.tag_configure(tag, **kw)
         self.info.configure(state="disabled")
 
@@ -430,12 +432,12 @@ class PoolReviewWindow(tk.Toplevel):
     def _draw_map(self):
         c = self.map
         c.delete("all")
-        dx, dy, x0, y0, r = 25, 26, 26, 22, 9
+        dx, dy, x0, y0, r = textsize.well_grid()
         for j in range(12):
-            c.create_text(x0 + j * dx, 8, text=str(j + 1), fill="#5b616b", font=("TkDefaultFont", 8))
+            c.create_text(x0 + j * dx, y0 // 2 - 3, text=str(j + 1), fill="#5b616b", font="LimSmall")
         done = 0
         for i, row in enumerate("ABCDEFGH"):
-            c.create_text(8, y0 + i * dy, text=row, fill="#5b616b", font=("TkDefaultFont", 8))
+            c.create_text(x0 // 2 - 5, y0 + i * dy, text=row, fill="#5b616b", font="LimSmall")
             for j in range(12):
                 w = f"{row}{j + 1:02d}"
                 x, y = x0 + j * dx, y0 + i * dy
@@ -492,9 +494,9 @@ class PoolReviewWindow(tk.Toplevel):
                 ax.set_ylim(-0.02, 0.3)
             p = run.get("params") or {}
             ax.set_title(f"{run['name']}   {p.get('Temperature', '?')} °C · {p.get('Run Voltage', '?')} kV · "
-                         f"{(run.get('comment') or '')[:60]}", fontsize=9, loc="left")
+                         f"{(run.get('comment') or '')[:60]}", fontsize=pt(9), loc="left")
             ax.set_ylabel("height / wild type")
-            ax.legend(loc="upper right", fontsize=7, frameon=False)
+            ax.legend(loc="upper right", fontsize=pt(7), frameon=False)
         lim = self.view.get(mode)
         if lim is None:
             al = self._aligned("1") or self._aligned("2")
@@ -554,7 +556,8 @@ class PoolReviewWindow(tk.Toplevel):
         self.show(WELLS[(i + d) % len(WELLS)])
 
     def _map_click(self, ev):
-        j, i = round((ev.x - 26) / 25), round((ev.y - 22) / 26)
+        dx, dy, x0, y0, _r = textsize.well_grid()
+        j, i = round((ev.x - x0) / dx), round((ev.y - y0) / dy)
         if 0 <= i < 8 and 0 <= j < 12:
             self.show(f"{'ABCDEFGH'[i]}{j + 1:02d}")
 
@@ -628,6 +631,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     root = tk.Tk()
     root.withdraw()
+    textsize.apply(root, textsize.saved_size())
     folder = argv[0] if argv else filedialog.askdirectory(title="Folder with the pool runs")
     if not folder:
         return

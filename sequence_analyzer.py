@@ -46,6 +46,9 @@ import shutil
 import subprocess
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, scrolledtext, simpledialog
+import tkinter.font as tkfont
+import textsize
+from textsize import pt
 from pathlib import Path
 from typing import List, Optional
 
@@ -616,6 +619,12 @@ class LimoncelloAnalyzerApp(tk.Tk):
                           (("<Control-p>", "<Control-P>"), lambda: self.toggle_plate_map()),
                           (("<Control-g>", "<Control-G>"), self.genotype_plate_dialog),
                           (("<Control-q>", "<Control-Q>"), self._on_close),
+                          (("<Control-plus>", "<Control-equal>", "<Control-KP_Add>"),
+                           lambda: self._text_size_step(1)),
+                          (("<Control-minus>", "<Control-KP_Subtract>"),
+                           lambda: self._text_size_step(-1)),
+                          (("<Control-0>", "<Control-KP_0>", "<Control-KP_Insert>"),
+                           lambda: self._text_size_step(0)),
                           (("<F5>",), self.redraw)):
             for k in keys:
                 self.bind(k, lambda e, c=cmd: (c(), "break")[1])
@@ -645,6 +654,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.base_order_var = tk.StringVar(value=self.settings.base_order)
         # View options (View menu + the view bar), remembered across sessions.
         _vp = mark_library.load_prefs().get("view", {})
+        self.text_size = tk.IntVar(
+            value=textsize.clamp(_vp.get("text_size", textsize.DEFAULT)))
         try:
             _ng = int(_vp.get("n_graphs", 1))
         except (TypeError, ValueError):
@@ -819,6 +830,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
     # ------------------------------------------------------------------ style
     def _style(self):
         style = ttk.Style(self)
+        self._apply_text_size(self.text_size.get(), redraw=False)
         # NOTE: stay on the native theme — the 'clam' theme repaints the
         # scale thumb on every hover motion and flickers on X11.
         bg = "#F2F4F7"
@@ -826,10 +838,35 @@ class LimoncelloAnalyzerApp(tk.Tk):
         style.configure("TLabel", background=bg)
         style.configure("TLabelframe", background=bg)
         style.configure("TLabelframe.Label", background=bg, foreground="#0F3A6E",
-                        font=("", 9, "bold"))
+                        font="LimBold")
         style.configure("TListbox", background="#FFFFFF", fieldbackground="#FFFFFF",
                         foreground="#1A1C22")
         style.configure("TCheckbutton", background=bg)
+
+    def _apply_text_size(self, size, redraw=True):
+        """View > Text size: one size for every font in the window, the
+        Treeview rows and the plot text (textsize.apply); never below 9 pt."""
+        size = textsize.apply(self, size)
+        self.text_size.set(size)
+        if not redraw:
+            return
+        self._save_view_prefs()
+        if isinstance(getattr(self, "_layout_cache", None), dict):
+            self._layout_cache.clear()         # tick labels change width
+        if getattr(self, "_plate_canvas", None) is not None:
+            self._plate_map_refresh()
+        self.redraw()
+        self.status_var.set(f"Text size {size} pt (Ctrl+= larger, Ctrl+- smaller, "
+                            "Ctrl+0 normal)")
+
+    def _text_size_step(self, step):
+        """Ctrl+= / Ctrl+-: the next size in textsize.SIZES; Ctrl+0 (0): normal."""
+        cur = self.text_size.get()
+        new = textsize.step(cur, step)
+        if new == cur:
+            self.bell()
+            return
+        self._apply_text_size(new)
 
     def _toggle_zoom(self):
         """F11: full screen and back, through the window manager."""
@@ -1073,6 +1110,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         ("Quit", "Ctrl+Q"), ("Open the menus", "F10 or Alt+letter"),
         ("User manual", "F1"), ("Keyboard shortcuts", "Ctrl+/"),
         ("Redraw", "F5"), ("Full screen", "F11"),
+        ("Text size larger / smaller / normal", "Ctrl+= / Ctrl+- / Ctrl+0"),
         ("Next / previous page of graphs", "PgDn / PgUp, ↓ / ↑, ← / →"),
         ("Start / stop the tour", "Space"),
         ("Reset zoom", "Home, double-click or right-click a graph"),
@@ -1245,6 +1283,18 @@ class LimoncelloAnalyzerApp(tk.Tk):
         view_m.add_command(label="Redraw", command=self.redraw, accelerator="F5")
         view_m.add_command(label="Full screen", command=self._toggle_zoom,
                            accelerator="F11")
+        size_m = tk.Menu(self, tearoff=0)
+        size_m.add_command(label="Larger", command=lambda: self._text_size_step(1),
+                           accelerator="Ctrl+=")
+        size_m.add_command(label="Smaller", command=lambda: self._text_size_step(-1),
+                           accelerator="Ctrl+-")
+        size_m.add_command(label="Normal size", command=lambda: self._text_size_step(0),
+                           accelerator="Ctrl+0")
+        size_m.add_separator()
+        for z in textsize.SIZES:
+            size_m.add_radiobutton(label=f"{z} pt", variable=self.text_size, value=z,
+                                   command=lambda z=z: self._apply_text_size(z))
+        view_m.add_cascade(label="Text size", menu=size_m)
 
         chan_m = tk.Menu(self, tearoff=0)
         for i, base in enumerate(CHANNEL_ORDER):
@@ -1432,7 +1482,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             mb = tk.Menubutton(
                 mbar, text=f"  {label}  ", menu=menu, relief=tk.FLAT,
                 underline=2 + label.lower().index(key) if key else -1,
-                font=("DejaVu Sans", 10), fg="#1A1C22", bg="#E8EBEF",
+                font="TkMenuFont", fg="#1A1C22", bg="#E8EBEF",
                 activebackground="#D6DCE3", activeforeground="#0F3A6E",
                 bd=0, padx=0, pady=2, takefocus=0, cursor="hand2")
             mb.pack(side=tk.LEFT, padx=2, pady=1)
@@ -1451,7 +1501,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     self.bind(f"<Alt-{k}>", lambda e, lb=label: self._open_menu_key(lb))
         self.bind("<F10>", lambda e: self._open_menu_key(next(iter(self._menus))))
         tk.Label(mbar, text=" Limoncello CE Analyzer ", bg=LIMON_BAR, fg=LIMON_DRK,
-                 font=("DejaVu Sans", 10, "bold"), padx=6, pady=1
+                 font="LimBold", padx=6, pady=1
                  ).pack(side=tk.RIGHT, padx=6, pady=2)
         acc = tk.Frame(self, bg=LIMON_ACCENT, height=2)
         acc.pack(side=tk.TOP, fill=tk.X)
@@ -1483,7 +1533,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         side.add(fpane, weight=0)
         side.add(spane, weight=1)
 
-        ttk.Label(fpane, text="⛁ Data folders", font=("", 10, "bold"),
+        ttk.Label(fpane, text="⛁ Data folders", font="LimBold",
                   foreground="#0F3A6E").pack(anchor=tk.W, padx=4, pady=(4, 0))
         fbox = ttk.Frame(fpane)
         fbox.pack(fill=tk.BOTH, expand=True, padx=4, pady=2)
@@ -1519,7 +1569,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if getattr(self, "plate_map_on", None) is not None and self.plate_map_on.get():
             self.after_idle(lambda: self.toggle_plate_map(True))
         self.samples_label = ttk.Label(shead, text="◧ Samples / files",
-                                       font=("", 10, "bold"),
+                                       font="LimBold",
                                        foreground="#0F3A6E")
         self.samples_label.pack(side=tk.LEFT)
         sbtn = ttk.Frame(spane)
@@ -1734,7 +1784,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                   command=self._toggle_below, width=14)
         self.seq_btn.pack(side=tk.RIGHT)
         self.seq_text = scrolledtext.ScrolledText(self.below, height=4, wrap=tk.CHAR,
-                                                  font=("Courier", 9))
+                                                  font="TkFixedFont")
         # not packed here: _below_refresh() decides which pane goes where
         self._build_auto_table()
 
@@ -1901,7 +1951,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                           command=self._gen_mark_std_batch)
         self._mode_banner_is.pack(side=tk.RIGHT, padx=2, pady=2)
         self._mode_banner_lbl = tk.Label(ban, bg="#FFE9A8", fg="#5A3E00", anchor="w",
-                                         font=("DejaVu Sans", 10, "bold"))
+                                         font="LimBold")
         self._mode_banner_lbl.pack(side=tk.LEFT, padx=8, pady=3)
         self._mode_banner_hint = tk.Label(ban, bg="#FFE9A8", fg="#5A3E00", anchor="w")
         self._mode_banner_hint.pack(side=tk.LEFT, padx=4)
@@ -2000,7 +2050,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._plate_dock = dock
         head = ttk.Frame(dock)
         head.pack(fill=tk.X)
-        ttk.Label(head, text="▦ Plate map", font=("", 10, "bold"),
+        ttk.Label(head, text="▦ Plate map", font="LimBold",
                   foreground="#0F3A6E").pack(side=tk.LEFT)
         close = ttk.Button(head, text="✕", width=2,
                            command=lambda: self.toggle_plate_map(False))
@@ -2024,8 +2074,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
             sw = tk.Canvas(cell, width=11, height=11, highlightthickness=0, bg=bg)
             sw.create_rectangle(1, 1, 10, 10, fill=col, outline="#888")
             sw.pack(side=tk.LEFT, padx=(0, 2))
-            ttk.Label(cell, text=text, font=("", 8)).pack(side=tk.LEFT)
-        marks = ttk.Label(dock, font=("", 8), foreground="#555", text=(
+            ttk.Label(cell, text=text, font="LimSmall").pack(side=tk.LEFT)
+        marks = ttk.Label(dock, font="LimSmall", foreground="#555", text=(
             "◤ your correction · ● flagged · red outline = on screen · click a well, "
             "Ctrl-click to add, click a row/column label for all of it"))
         marks.pack(fill=tk.X)
@@ -2144,7 +2194,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if any(r > "H" for r, _c in files) or any(c > 12 for _r, c in files):
             rows, ncol = "ABCDEFGHIJKLMNOP", 24
         cv = self._plate_canvas
-        x0, y0 = 20, 14
+        # room for the row letters and column numbers in the label font
+        f = tkfont.nametofont("LimSmallBold", root=self)
+        x0 = f.measure("M") + 8
+        y0 = f.metrics("linespace") + 2
         w = max(160, cv.winfo_width())
         h = cv.winfo_height()
         if h <= 1:
@@ -2183,13 +2236,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
         cv.delete("all")
         rows, ncol, cell, x0, y0 = self._plate_geometry(files)
         self._plate_layout = (rows, ncol, cell, x0, y0)
-        small = cell < 22
+        mark_font = tkfont.nametofont("LimSmallBold", root=self)
         for c in range(1, ncol + 1):
             cv.create_text(x0 + (c - 0.5) * cell, y0 / 2, text=str(c),
-                           font=("DejaVu Sans", 7), tags=("hdr", f"col{c}"))
+                           font="LimSmall", tags=("hdr", f"col{c}"))
         for ri, r in enumerate(rows):
             cv.create_text(x0 / 2, y0 + (ri + 0.5) * cell, text=r,
-                           font=("DejaVu Sans", 7, "bold"), tags=("hdr", f"row{r}"))
+                           font="LimSmallBold", tags=("hdr", f"row{r}"))
             for c in range(1, ncol + 1):
                 rc = (r, c)
                 row = cells.get(rc)
@@ -2206,10 +2259,11 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 cv.create_rectangle(xa, ya, xb, yb, fill=fill,
                                     outline="#D62828" if on else "#B8BDC4",
                                     width=3 if on else 1, tags=(f"well{r}{c}", key))
-                if mark and not (small and len(mark) > 1):
+                # the call is written in the well only if it fits at the
+                # text size (never shrunk below it); the colour still says it
+                if mark and mark_font.measure(mark) <= cell - 4:
                     cv.create_text((xa + xb) / 2, (ya + yb) / 2, text=mark,
-                                   fill="#FFFFFF",
-                                   font=("DejaVu Sans", 7 if len(mark) > 2 or small else 8, "bold"))
+                                   fill="#FFFFFF", font="LimSmallBold")
                 if row and is_edited(row):
                     k = max(4, cell * 0.3)
                     cv.create_polygon(xa, ya, xa + k, ya, xa, ya + k, fill="#1A1C22",
@@ -3561,7 +3615,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         win.transient(self)
         body = ttk.Frame(win, padding=12)
         body.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(body, text=f"Run: {run}", font=("", 10, "bold")).pack(anchor=tk.W)
+        ttk.Label(body, text=f"Run: {run}", font="LimBold").pack(anchor=tk.W)
         ttk.Label(body, wraplength=360, justify=tk.LEFT, text=(
             (f"The file declares {declared}." if declared else
              "The file does not declare a dye order (normal for genotyping runs).")
@@ -3852,7 +3906,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         right = ax.axvline(0, color="#B00020", lw=0.7, ls=":", alpha=0.7,
                            zorder=23, visible=False)
         ann = ax.annotate("", xy=(0.5, 0.90), xycoords="axes fraction",
-                          ha="center", va="top", fontsize=7, color="#111",
+                          ha="center", va="top", fontsize=pt(7), color="#111",
                           zorder=25, visible=False,
                           bbox=dict(boxstyle="round,pad=0.3", fc="#FFF9C4",
                                     ec="#999", lw=0.6, alpha=0.9))
@@ -3967,7 +4021,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         user can tell which hump they are aiming at before clicking."""
         ann = ax.annotate(
             "", xy=(0.996, 0.985), xycoords="axes fraction", ha="right",
-            va="top", fontsize=7, color="#111", zorder=25, visible=False,
+            va="top", fontsize=pt(7), color="#111", zorder=25, visible=False,
             bbox=dict(boxstyle="round,pad=0.3", fc="#FFF9C4", ec="#999",
                       lw=0.6, alpha=0.9))
         vline = ax.axvline(0, color="#B00020", lw=0.7, ls="--", alpha=0.65,
@@ -4125,8 +4179,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 cu = doc.current_ua
                 axc.plot(np.arange(n), cu, color=CURRENT_COLOR, lw=0.8,
                          alpha=0.8, linestyle=":", label="I (µA)")
-                axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=SMALL_PT)
-                axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=SMALL_PT)
+                axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=pt(SMALL_PT))
+                axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=pt(SMALL_PT))
             if self.area_mode:
                 ap = self._area_pickers.get(str(path.resolve()))
                 if ap is not None:
@@ -4135,11 +4189,11 @@ class LimoncelloAnalyzerApp(tk.Tk):
             else:
                 pk.plot_overlay(ax)
             self._draw_ctce_marks(ax, path)          # CTCE species, hump, block baselines
-            ax.tick_params(labelsize=TICK_PT)
+            ax.tick_params(labelsize=pt(TICK_PT))
             base_title = self._graph_title(path, doc.path.parent.name)
             self._axes_titles.append((ax.text(
                 0.004, 0.995, base_title, transform=ax.transAxes, ha="left",
-                va="top", fontsize=8, color="#222", zorder=6), base_title))
+                va="top", fontsize=pt(8), color="#222", zorder=6), base_title))
             if not self.area_mode:
                 self._gen_cursors.append(self._make_gen_cursor(ax))
             self._style_x_axis(ax, i == len(paths) - 1)
@@ -6488,7 +6542,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         win.title("Dye-overlap matrix")
         tf = ttk.Frame(win)
         tf.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
-        t = tk.Text(tf, width=78, height=16, wrap=tk.NONE, font=("TkFixedFont", 10))
+        t = tk.Text(tf, width=78, height=16, wrap=tk.NONE, font="TkFixedFont")
         t.insert("1.0", text)
         t.configure(state="disabled")
         _scrolled(tf, t)
@@ -6901,7 +6955,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         bar = ttk.Frame(win)
         bar.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=8)
         tk.Label(win, text=f"Run {path.parent.name}", anchor=tk.W,
-                 font=("DejaVu Sans", 10, "bold")).pack(fill=tk.X, padx=10, pady=(8, 2))
+                 font="LimBold").pack(fill=tk.X, padx=10, pady=(8, 2))
         tk.Label(win, text="Comment entered on the instrument (read from the run's "
                            "files):", anchor=tk.W).pack(fill=tk.X, padx=10)
         inst = tk.Text(win, wrap=tk.WORD, height=4, background="#F2F4F7",
@@ -7090,7 +7144,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         win.transient(self)
         self._grab_soon(win)
         txt = scrolledtext.ScrolledText(
-            win, wrap=tk.WORD, font=("DejaVu Sans Mono", 9))
+            win, wrap=tk.WORD, font="TkFixedFont")
         txt.insert("1.0", "\n".join(chunks))
         txt.config(state=tk.DISABLED)
         txt.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
@@ -7179,14 +7233,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
 
         xm = xmap or (lambda v: v)
         kw = dict(textcoords="offset points", ha="center", va="bottom",
-                  fontsize=6, rotation=90, clip_on=True, zorder=8)
+                  fontsize=pt(6), rotation=90, clip_on=True, zorder=8)
         ch = res.ladder_channel
         if 0 < ch <= len(self.chan_show) and self.chan_show[ch - 1].get():
             # the ladder bands, labelled with their length so the standard
             # can be read off the trace: dark red, orange where the curve
             # through the other bands puts this one off (> LADDER_FLAG_BP),
             # grey for a band left out of the curve
-            std_kw = dict(kw, fontsize=7.5, fontweight="bold")
+            std_kw = dict(kw, fontsize=pt(7.5), fontweight="bold")
             for r in res.standards:
                 sc = r["scan"]
                 if not s0 <= sc < s1:
@@ -7358,21 +7412,21 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     axc = ax.twinx()
                     axc.plot(np.arange(n), cu, color=CURRENT_COLOR, lw=0.8,
                              alpha=0.7, linestyle=":", label="I (µA)")
-                    axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=SMALL_PT)
-                    axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=SMALL_PT)
-                ax.set_ylabel("", fontsize=7)
+                    axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=pt(SMALL_PT))
+                    axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=pt(SMALL_PT))
+                ax.set_ylabel("", fontsize=pt(7))
                 if r == 0:
                     ax.text(0.004, 0.995, f"{doc.path.parent.name}/{doc.path.name}",
                             transform=ax.transAxes, ha="left", va="top",
-                            fontsize=6, color="#333", zorder=6)
-                ax.tick_params(labelsize=TICK_PT)
+                            fontsize=pt(6), color="#333", zorder=6)
+                ax.tick_params(labelsize=pt(TICK_PT))
                 self._style_x_axis(ax, r == rows - 1,
                                    label=(r == rows - 1 and k == len(shows) - 1))
                 if self.show_letters.get():
                     self._draw_letters(ax, doc, sel[0], sel[-1] + 1, colors, force=True)
         for ax in axes:
             ax.grid(True, alpha=0.15)
-        self.fig.suptitle(f"Wrap view — {len(shows)} well(s) × {rows} rows", fontsize=9)
+        self.fig.suptitle(f"Wrap view — {len(shows)} well(s) × {rows} rows", fontsize=pt(9))
         if gy0 is not None and gx1 > 0:
             pad = 0.02 * (gy1 - gy0) or 1.0
             self._full_xlim = (0.0, float(gx1))
@@ -7397,7 +7451,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 continue
             if draw_let:
                 ax.text(p, ytop + 0.015 * ytop, base_, color=colors[base_],
-                        ha="center", va="bottom", fontsize=6.5, zorder=5, clip_on=True)
+                        ha="center", va="bottom", fontsize=pt(6.5), zorder=5, clip_on=True)
         return med_sp
 
     def _snp_measured_scans(self, doc):
@@ -7516,8 +7570,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
             if len(xt) > 1:
                 axb.plot(xt, yt, color=QUALITY_GOOD, lw=1.0, alpha=0.9, zorder=3)
         axb.set_ylim(0, 100)
-        axb.set_ylabel("Q (0–100)", color="#555", fontsize=SMALL_PT)
-        axb.tick_params(axis="y", labelsize=SMALL_PT, colors="#555")
+        axb.set_ylabel("Q (0–100)", color="#555", fontsize=pt(SMALL_PT))
+        axb.tick_params(axis="y", labelsize=pt(SMALL_PT), colors="#555")
 
     def _empty_view_text(self) -> str:
         """What to do next, for the empty view."""
@@ -7627,7 +7681,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
                              "smooth": bool(self.smooth_on.get()),
                              "smooth_method": self.smooth_method.get(),
                              "smooth_window": int(self.smooth_window.get()),
-                             "n_graphs": int(self._graph_count())}
+                             "n_graphs": int(self._graph_count()),
+                             "text_size": int(self.text_size.get())}
             mark_library.save_prefs(prefs)
         except Exception:                                  # noqa: BLE001
             pass
@@ -8452,7 +8507,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             getattr(self.docs.get(str(Path(p).resolve())), "processed", None) is not None
             for p in self._shown_files(self._graph_count()))
         self.fig.supylabel("Base-caller signal (normalised)" if caller else "Volt",
-                           fontsize=8, x=0.014, color="#333")
+                           fontsize=pt(8), x=0.014, color="#333")
 
     def redraw(self):
         """Repaint the graphs, then move the table to match them.
@@ -8540,11 +8595,11 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 ax.imshow(bg, extent=[0, 1, 0, 1], aspect="auto")
                 # the same next-step hint as without the photo, at the top
                 ax.text(0.5, 0.96, self._empty_view_text(),
-                        ha="center", va="top", fontsize=12, color="#1A1A1A",
+                        ha="center", va="top", fontsize=pt(12), color="#1A1A1A",
                         linespacing=1.5, bbox=box)
             else:
                 ax.text(0.5, 0.5, self._empty_view_text(),
-                        ha="center", va="center", fontsize=12, color="#1A1C22",
+                        ha="center", va="center", fontsize=pt(12), color="#1A1C22",
                         linespacing=1.6, bbox=box)
             ax.set_axis_off()
             ax.set_xlim(0, 1)
@@ -8635,10 +8690,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 cu = doc.current_ua
                 axc.plot(np.arange(s0, s1), cu[s0:s1], color=CURRENT_COLOR, lw=0.8,
                          alpha=0.8, linestyle=":", label="I (µA)")
-                axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=SMALL_PT)
-                axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=SMALL_PT)
+                axc.set_ylabel("µA", color=CURRENT_COLOR, fontsize=pt(SMALL_PT))
+                axc.tick_params(axis="y", labelcolor=CURRENT_COLOR, labelsize=pt(SMALL_PT))
 
-            ax.tick_params(labelsize=TICK_PT)
+            ax.tick_params(labelsize=pt(TICK_PT))
             if len(group) > 1:
                 # one plate per graph: name it once, then each run's own part
                 plate = self._plate_of(path)
@@ -8651,7 +8706,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 label = self._graph_title(path, doc.path.parent.name)
             self._axes_titles.append((ax.text(
                 0.004, 0.995, label, transform=ax.transAxes, ha="left", va="top",
-                fontsize=8, color="#222", zorder=6), label))
+                fontsize=pt(8), color="#222", zorder=6), label))
             self._draw_ctce_marks(ax, path)
             self._style_x_axis(ax, i == n_ax - 1)
 
@@ -8675,7 +8730,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                         if not (s0 <= p < s1) or pi >= len(q):
                             continue
                         ax.text(p, -0.02 * ytop, f"{q[pi]:.1f}", color=QUALITY_COLOR,
-                                ha="center", va="top", fontsize=6, zorder=5, clip_on=True)
+                                ha="center", va="top", fontsize=pt(6), zorder=5, clip_on=True)
 
             if (self.show_qcurve.get() and doc.sequence and doc.qualities
                     and settings.view_mode not in ("raw", "esd")):
@@ -8872,7 +8927,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                     label="_ctce")
             if label:
                 ax.annotate(label, (x, y), xytext=(0, 7), textcoords="offset points",
-                            ha="center", fontsize=7, color=col, zorder=9)
+                            ha="center", fontsize=pt(7), color=col, zorder=9)
 
     def _draw_ctce_overlay(self, ax, ov, lines):
         """What the species measurement took away and kept, on the sample
@@ -8909,7 +8964,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                         label="_ctce_hump")
         ax.plot(x, top, color="#1E88E5", lw=0.9, ls="--", zorder=4, label="_ctce_hump")
         ax.annotate("hump (not counted)", (x[0], top[0]), xytext=(2, 4), textcoords="offset points",
-                    fontsize=7, color="#1E88E5", zorder=9)
+                    fontsize=pt(7), color="#1E88E5", zorder=9)
         for name, b0, b1, a, b in blocks:
             b0, b1 = int(b0), int(b1)
             xs = np.arange(b0, b1 + 1)
@@ -9349,19 +9404,19 @@ class LimoncelloAnalyzerApp(tk.Tk):
         body.pack(fill=tk.BOTH, expand=True, padx=8, pady=(0, 8))
         tocf = ttk.Frame(body)
         toc = tk.Listbox(tocf, width=30, activestyle="none", exportselection=False,
-                         font=("DejaVu Sans", 10), bg="#F4F6F9",
+                         font="TkDefaultFont", bg="#F4F6F9",
                          highlightthickness=0, borderwidth=0)
         _scrolled(tocf, toc, x=False)
         body.add(tocf, weight=0)
         box = scrolledtext.ScrolledText(body, wrap=tk.WORD, padx=16, pady=10,
-                                        font=("DejaVu Sans", 10), bg="#FBFBF4",
+                                        font="TkDefaultFont", bg="#FBFBF4",
                                         spacing1=1, spacing3=2)
         body.add(box, weight=1)
-        box.tag_configure("h1", font=("DejaVu Sans", 15, "bold"), foreground="#1E4E8C",
+        box.tag_configure("h1", font="LimH1", foreground="#1E4E8C",
                           spacing1=14, spacing3=6)
-        box.tag_configure("title", font=("DejaVu Sans", 17, "bold"), spacing3=8)
-        box.tag_configure("b", font=("DejaVu Sans", 10, "bold"))
-        box.tag_configure("pre", font=("DejaVu Sans Mono", 9), wrap=tk.NONE,
+        box.tag_configure("title", font="LimTitle", spacing3=8)
+        box.tag_configure("b", font="LimBold")
+        box.tag_configure("pre", font="TkFixedFont", wrap=tk.NONE,
                           background="#F1F1E6", lmargin1=12, lmargin2=12)
         box.tag_configure("bullet", lmargin1=8, lmargin2=24)
         box.tag_configure("hit", background="#FFE36E")

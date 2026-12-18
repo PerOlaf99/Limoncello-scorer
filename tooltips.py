@@ -63,7 +63,7 @@ class ToolTip:
         self.tip = tk.Toplevel(self.widget, bg="#FFFFE1")
         self.tip.wm_overrideredirect(True)
         tk.Label(self.tip, text=text, bg="#FFFFE1", fg="#222222",
-                 justify=tk.LEFT, font=("DejaVu Sans", 9), wraplength=420,
+                 justify=tk.LEFT, font="TkTooltipFont", wraplength=420,
                  padx=4, pady=2).pack()
         # below-right of the pointer, but never off the screen's edge
         self.tip.update_idletasks()

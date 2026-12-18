@@ -456,6 +456,8 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   Esc / Ctrl+W             close a dialog (F1 in a dialog opens this manual)
   F10 / Alt+letter         open the menus (the underlined letter), arrows to move
   F1                       this manual          F11   full screen / restore
+  Ctrl+= / Ctrl+- / Ctrl+0 text larger / smaller / normal (View ▸ Text size;
+                           every window and the plot text, never below 9 pt)
   Esc                      cancel a long job, leave full screen, or leave peak picking
 
   wheel / Ctrl+wheel / Shift+wheel     zoom across / zoom height / pan

@@ -50,6 +50,8 @@ import reference_calls as RC
 import ctce_engine as E
 import ctce_gen2 as G
 import mark_library
+import textsize
+from textsize import pt
 
 KEY = "ctce_review"
 # one colour per duplex: wild type blue, mutant A reds, mutant B purples
@@ -210,7 +212,7 @@ class ReviewWindow(tk.Toplevel):
         body.pack(fill=tk.BOTH, expand=True)
         left = ttk.Frame(body)
         left.pack(side=tk.LEFT, fill=tk.Y)
-        self.map = tk.Canvas(left, width=330, height=240, highlightthickness=0, bg="white")
+        self.map = tk.Canvas(left, width=textsize.grow(330), height=textsize.grow(240), highlightthickness=0, bg="white")
         self.map.pack(pady=(4, 4))
         self.map.bind("<Button-1>", self._map_click)
         leg = ttk.Frame(left)
@@ -233,12 +235,12 @@ class ReviewWindow(tk.Toplevel):
         self.tally.pack(anchor="w", pady=(0, 6))
         self.info = tk.Text(left, width=44, height=22, wrap="word", relief="flat",
                             bg=ttk.Style(self).lookup("TFrame", "background") or self.cget("bg"),
-                            font=("TkDefaultFont", 10))
+                            font="TkDefaultFont")
         self.info.pack(fill=tk.Y, expand=True)
-        for tag, kw in {"h": dict(font=("TkDefaultFont", 13, "bold")),
-                        "call": dict(font=("TkDefaultFont", 12, "bold")),
+        for tag, kw in {"h": dict(font="LimH2"),
+                        "call": dict(font="LimLargeBold"),
                         "warn": dict(foreground="#c1121f"), "note": dict(foreground="#5b616b"),
-                        "you": dict(foreground=USER_COLOR, font=("TkDefaultFont", 10, "bold")),
+                        "you": dict(foreground=USER_COLOR, font="LimBold"),
                         "mono": dict(font="TkFixedFont")}.items():
             self.info.tag_configure(tag, **kw)
         self.info.configure(state="disabled")
@@ -269,7 +271,7 @@ class ReviewWindow(tk.Toplevel):
             ttk.Button(view2, text=text, command=cmd).pack(side=tk.LEFT, padx=2)
         ttk.Label(view2, foreground="#5b616b", text=(
             "wheel: zoom in time · Shift+wheel: height · + / − / 0 keys")).pack(side=tk.LEFT, padx=8)
-        self.mode_lbl = tk.Label(right, text="", anchor="w", font=("TkDefaultFont", 11, "bold"),
+        self.mode_lbl = tk.Label(right, text="", anchor="w", font="LimLargeBold",
                                  fg=USER_COLOR)
         self.mode_lbl.pack(fill=tk.X)
 
@@ -443,14 +445,14 @@ class ReviewWindow(tk.Toplevel):
     def _draw_map(self):
         c = self.map
         c.delete("all")
-        dx, dy, x0, y0, r = 25, 26, 26, 22, 9
+        dx, dy, x0, y0, r = textsize.well_grid()
         for j in range(12):
-            c.create_text(x0 + j * dx, 8, text=str(j + 1), fill="#5b616b", font=("TkDefaultFont", 8))
+            c.create_text(x0 + j * dx, y0 // 2 - 3, text=str(j + 1), fill="#5b616b", font="LimSmall")
         res = self.scored.get(self.run, {})
         refs = self.refs()
         done = 0
         for i, row in enumerate("ABCDEFGH"):
-            c.create_text(8, y0 + i * dy, text=row, fill="#5b616b", font=("TkDefaultFont", 8))
+            c.create_text(x0 // 2 - 5, y0 + i * dy, text=row, fill="#5b616b", font="LimSmall")
             for j in range(12):
                 w = f"{row}{j + 1:02d}"
                 x, y = x0 + j * dx, y0 + i * dy
@@ -474,7 +476,7 @@ class ReviewWindow(tk.Toplevel):
                                      fill="#10131a", outline="white")
                 if rev and rev.get("verdict") == "wrong":
                     c.create_text(x, y, text="✗", fill="white" if fill not in ("#d9dce1", "#ffffff") else "#10131a",
-                                  font=("TkDefaultFont", 8, "bold"))
+                                  font="LimSmallBold")
         self.progress.config(text=f"{done} of {len(res)} wells reviewed")
         if refs:
             t = RC.tally(res, refs)
@@ -523,7 +525,7 @@ class ReviewWindow(tk.Toplevel):
         self.ax_full.set_ylim(min(0, ys[lo:hi].min()), max(ys[lo:hi].max(), 1) * 1.15)
         self.ax_zoom.set_ylim(-0.07 * top_z, top_z)
         self.ax_zoom.set_xlim(lo, hi)
-        self.ax_full.set_title(f"{self.run}   {self.well}", loc="left", fontsize=11)
+        self.ax_full.set_title(f"{self.run}   {self.well}", loc="left", fontsize=pt(11))
         self.ax_zoom.set_xlabel("scan")
         self.ax_zoom.set_ylabel(f"zoom: 0–{self.zoom_pct:g} % of main")
         # not sample: ladder peaks, spikes, another dye's bleed -- marked, not counted
@@ -534,7 +536,7 @@ class ReviewWindow(tk.Toplevel):
                     yv = float(ys[s_]) if cap is None else min(float(ys[s_]), 0.95 * cap)
                     ax.plot([s_], [yv], marker="x", ms=8, mew=2, color=ARTEFACT_COLOR, zorder=5)
                     ax.annotate(a["kind"], (s_, yv), xytext=(0, -13), textcoords="offset points",
-                                ha="center", fontsize=7, color=ARTEFACT_COLOR, zorder=6)
+                                ha="center", fontsize=pt(7), color=ARTEFACT_COLOR, zorder=6)
         peaks, whose = self._peaks_shown()
         if not self.correcting and whose == "engine":
             for s in r.get("unusual", []):
@@ -557,7 +559,7 @@ class ReviewWindow(tk.Toplevel):
                 if whose == "you":            # the operator's peaks: a green ring under the mark
                     ax.plot([s], [y], marker="o", ms=15, mfc="none", mec=USER_COLOR, mew=2, zorder=4)
                 ax.annotate(name, (s, y), xytext=(0, 9), textcoords="offset points", ha="center",
-                            fontsize=8, color=col, zorder=6)
+                            fontsize=pt(8), color=col, zorder=6)
         self.fig.tight_layout()
         self.canvas.draw_idle()
 
@@ -590,7 +592,7 @@ class ReviewWindow(tk.Toplevel):
                 ax.axvline(s, color=col, lw=1.3, ls=(0, (2, 3)), alpha=0.9, zorder=1)
             self.ax_zoom.annotate(tk_["name"], (s, 0.0), xycoords=("data", "axes fraction"),
                                   xytext=(3, 3), textcoords="offset points", ha="left",
-                                  va="bottom", fontsize=8, fontweight="bold", color=col)
+                                  va="bottom", fontsize=pt(8), fontweight="bold", color=col)
 
     def _write_info(self):
         r = self.result()
@@ -990,8 +992,9 @@ class ReviewWindow(tk.Toplevel):
     def _map_click(self, ev):
         if self.correcting or self.run is None:
             return
-        j = round((ev.x - 26) / 25)
-        i = round((ev.y - 22) / 26)
+        dx, dy, x0, y0, _r = textsize.well_grid()
+        j = round((ev.x - x0) / dx)
+        i = round((ev.y - y0) / dy)
         if 0 <= i < 8 and 0 <= j < 12:
             w = f"{'ABCDEFGH'[i]}{j + 1:02d}"
             if w in self.scored[self.run]:
@@ -1217,6 +1220,7 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     root = tk.Tk()
     root.withdraw()
+    textsize.apply(root, textsize.saved_size())
     runs = [Path(a) for a in argv]
     if not runs:
         d = filedialog.askdirectory(title="Run folder to review")

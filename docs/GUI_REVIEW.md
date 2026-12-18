@@ -213,7 +213,9 @@ summary here):
 - **files:** remember Data folders between sessions, Open recent; one File
   menu with an Export submenu (the zenity folder picker no longer blocks
   the window: done 2026-12-13);
-- **readability:** one type scale with a 9 pt floor (plate map and some plot
+- **readability** (type scale, 9 pt floor, system font, View ▸ Text size,
+  Treeview rows from the font: done 2026-12-18, see `textsize.py`; the
+  `clam` / `sv-ttk` theme is still open): one type scale with a 9 pt floor (plate map and some plot
   labels are 6–8 pt), system font instead of hard-coded DejaVu Sans,
   View ▸ Text size (Ctrl+= / Ctrl+− / Ctrl+0), Treeview row height from the
   font; try the `clam` theme now, `sv-ttk` later as opt-in (install it in
