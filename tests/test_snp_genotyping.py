@@ -20,7 +20,8 @@ def _peak(t, c, h, w=2.5):
 
 
 def _well(rng, genotype, gaps=(90, 210, 90), ai=1.0, product=8000.0,
-          std_h=1500.0, sample_ch=2, std_ch=3, bleed_ch=1, offset=-12):
+          std_h=1500.0, sample_ch=2, std_ch=3, bleed_ch=1, offset=-12,
+          std_rel=(1.0, 1.0, 1.0, 1.0), extra=0.0, pos_out=None):
     """One well's acgt array.  *genotype* hom1/hom2/het/none."""
     t = np.arange(N, dtype=float)
     shift = rng.uniform(2000, 2350)
@@ -31,8 +32,8 @@ def _well(rng, genotype, gaps=(90, 210, 90), ai=1.0, product=8000.0,
     for i, p in enumerate(pos):
         if gaps[2] == 0 and i == 3:
             continue
-        std += _peak(t, p, std_h * rng.uniform(0.8, 1.2))
-        std += _peak(t, p + 20, 0.35 * std_h)          # the satellite every band has
+        std += _peak(t, p, std_h * std_rel[i] * rng.uniform(0.8, 1.2))
+        std += _peak(t, p + 20, 0.35 * std_h * std_rel[i])   # the satellite every band has
     samp = np.zeros(N)
     sp = pos + offset
     if genotype == "hom1":
@@ -46,6 +47,10 @@ def _well(rng, genotype, gaps=(90, 210, 90), ai=1.0, product=8000.0,
         samp += _peak(t, sp[2], het)
         if gaps[2] > 0:
             samp += _peak(t, sp[3], het)
+    if extra:                                   # another allele's homoduplex, past Homo2
+        samp += _peak(t, sp[1] + 0.5 * g[1], extra * product)
+    if pos_out is not None:
+        pos_out.append([int(round(x)) for x in pos])
     # primer/dye front: tall, uneven peaks early in every channel
     front = sum(_peak(t, 1650 + 17 * k, 1200 * (1 + k % 3)) for k in range(5))
     a = np.zeros((N, 4))
@@ -420,3 +425,54 @@ def test_tallest_sample_peak_is_never_a_heteroduplex_anchor():
     pk = cs.sample_peaks(s)
     p = cs.place(y, tpl, anchors=(pk, int(pk[0])))
     assert p.scans == true
+
+
+def test_marks_find_a_standard_of_unequal_bands():
+    """A standard made from a pool (one allele rare) or from several variants
+    mixed has bands of very different heights; the plate vote wants them
+    about equal.  The operator's marks in a few wells give the spacing."""
+    rng = np.random.default_rng(21)
+    gts = ["hom1"] * 30 + ["hom2"] * 30 + ["het"] * 30 + ["none"] * 6
+    wells = [f"{r}{c:02d}" for c in range(1, 13) for r in "ABCDEFGH"]
+    truth, arrs, pos = {}, {}, {}
+    for w, gt in zip(wells, gts):
+        out = []
+        truth[w] = gt
+        arrs[w] = _well(rng, gt, std_rel=(1.0, 0.12, 0.5, 0.5), pos_out=out)
+        pos[w] = tuple(out[0])
+    marks = {w: pos[w] for w in wells[:8]}
+    rows = sg.genotype_plate(arrs, ORDER, marks=marks)
+    assert "from your marks in 8 wells" in next(iter(rows.values()))["plate_note"]
+    for w in marks:
+        assert rows[w]["std_scans"] == "/".join(str(x) for x in marks[w])
+    assert len(_agree(truth, rows)) <= 2
+    assert len(_agree(truth, sg.genotype_plate(arrs, ORDER, marks={}))) > 20   # the vote: 53 wrong
+
+
+def test_an_extra_homoduplex_is_flagged_not_called():
+    """Plate vote: a homoduplex between Homo2 and the heteroduplexes may be
+    a new allele or single-stranded DNA; it is flagged, the call stays."""
+    rng = np.random.default_rng(5)
+    gts = ["hom2"] * 96
+    arrs = {f"{r}{c:02d}": _well(rng, gt, extra=0.4 if (r, c) == ("C", 3) else 0.0)
+            for (c, r), gt in zip([(c, r) for c in range(1, 13) for r in "ABCDEFGH"], gts)}
+    rows = sg.genotype_plate(arrs, ORDER)
+    assert rows["C03"]["call"] == "hom2"
+    assert "possible new allele" in rows["C03"]["flags"]
+    assert sum("possible new allele" in r["flags"] for r in rows.values()) == 1
+
+
+def test_a_sample_peak_on_no_band_is_no_call():
+    """MIT149 P1F14 A11: the standard placed one band along, the sample's
+    peak on none of the bands, noise read as a 1/2: no call instead."""
+    s = np.zeros(4000)
+    s[2616] = 6000.0
+    row = {"call": "het", "homo1": 66.0, "homo2": 24.0, "hetero": "30.0/52.0", "flags": ""}
+    out = {"A11": row}
+    ps = sg.PlateStandard(sample_col=1, is_col=2, gaps=np.array([75.0, 187.0, 95.0]),
+                          wells_agree=50, wells_total=96, offset=-14.0)
+    sg._misplaced(out, {"A11": [2517, 2588, 2770, 2872]}, {"A11": (s, 1.0, 6000.0)}, ps, 12)
+    assert row["call"] == "no-call" and "standard misplaced" in row["reason"]
+    row2 = dict(row, call="het", reason="")
+    sg._misplaced({"A11": row2}, {"A11": [2588, 2631, 2770, 2872]}, {"A11": (s, 1.0, 6000.0)}, ps, 12)
+    assert row2["call"] == "het"                 # on HOM2 (2631 - 14): a band

@@ -7325,6 +7325,23 @@ class LimoncelloAnalyzerApp(tk.Tk):
                         ha="center", va="bottom", fontsize=6.5, zorder=5, clip_on=True)
         return med_sp
 
+    def _snp_measured_scans(self, doc):
+        """The scans the SNP engine measured in *doc*'s well -- the standard's
+        bands and the same bands moved by the sample's offset -- or None when
+        its run has not been genotyped."""
+        try:
+            row = (getattr(self, "_snp_rows", {}) or {}).get(doc.path.parent.name, {}).get(doc.path.stem)
+        except AttributeError:
+            return None
+        if not row or not row.get("std_scans"):
+            return None
+        try:
+            std = [int(float(x)) for x in str(row["std_scans"]).split("/") if x]
+        except ValueError:
+            return None
+        off = float(row.get("offset") or 0.0)
+        return sorted(set(std + [int(round(x + off)) for x in std]))
+
     def _draw_esd_peaks(self, ax, doc, s0, s1, channel_lines, tr=None):
         """ESD-style view — the MegaBACE basecaller's processed picture: the
         four dye traces with a clear mark on every peak.  When the run is
@@ -7353,6 +7370,20 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 ax.scatter([p], [tr[p, col]], s=18, marker="o",
                            facecolors="none", edgecolors=color, linewidths=0.8,
                            zorder=5, rasterized=True, clip_on=True)
+            return
+        measured = self._snp_measured_scans(doc)
+        if measured is not None:
+            # the run is genotyped: ring only what the engine measured (the
+            # standard's bands and the sample's peaks on them), not primers
+            for x in measured:
+                if not (s0 <= x < s1) or x >= tr.shape[0]:
+                    continue
+                best = max(channel_lines, key=lambda cl: float(tr[x, cl[2]]))
+                lo, hi = max(0, x - 3), min(tr.shape[0], x + 4)
+                p = lo + int(np.argmax(tr[lo:hi, best[2]]))
+                ax.scatter([p], [tr[p, best[2]]], s=18, marker="o", facecolors="none",
+                           edgecolors=best[3], linewidths=0.8, zorder=5, rasterized=True,
+                           clip_on=True)
             return
         seg = tr[s0:s1]
         for ci, base, col, color in channel_lines:

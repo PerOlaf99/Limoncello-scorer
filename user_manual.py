@@ -70,6 +70,9 @@ Automatic, for a whole plate:
 With a template assay (REV3L #668 / #672) or the plate's own vote, no marks are needed:
 1. Auto genotyping ▸ Genotype plate (SNP engine)… (Ctrl+G): pick the runs, the assay and, if needed, the channels.
 2. The table gets a genotype column in allele numbers (1, 2, 1/2, and alleles past 2 such as 2/4); the plate map, the plate overlay and Save show the same answer.
+3. **Guide it with your marks** when the standard is unusual: a standard made from a pool, from a mutant sample, or from three or more variants mixed has bands of unequal height, which the plate vote does not accept. Mark the standard in a few wells (Manual genotyping ▸ Mark peaks as standard…, names HOM1, HOM2, HET1, HET2; HOM1, HOM2, HET when the heteroduplexes merge) and genotype again: the marked wells keep your bands, and the marks give the standard's channel, its spacing and how much each gap varies between capillaries (the edge columns often differ most). The plate note then says "from your marks in N wells". The same marks guide the CTCE review's pattern mode.
+4. **Checks on every well:** a homoduplex between Homo2 and the heteroduplexes is flagged "possible new allele" (its place on the standard's span and its height against the well's own homoduplex); the call is not changed, because such peaks are often single-stranded DNA. A well whose sample's main peak lies on none of the standard's bands, while the bands read under a quarter of it, is a no call, "standard misplaced in this well?": the standard was placed wrongly there and the calls would be read off noise.
+5. In the ESD view of a genotyped run, rings mark only what the engine measured: the standard's bands and the sample at those places.
 
 By hand: Manual genotyping ▸ Manual peak picking…, click each peak, then Manual genotyping ▸ Save peaks table…. Manual genotyping ▸ Peak area by drag… lets you draw the baseline yourself."""),
 

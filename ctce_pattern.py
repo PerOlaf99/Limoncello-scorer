@@ -58,7 +58,6 @@ W_STRONG = 0.3           # score weights: strong bands ...
 W_MASS = 0.03            # ... mass action in the sample ...
 W_STD = 0.1              # ... the standard's band-height pattern
 ITER = 3
-MARK_TOL_MARGIN = 1.25   # marked plates: gap tolerance = the marks' own spread x this
 OTHER_REL = 0.05         # another variant's peak: at least this share of the four's tallest
 OTHER_WIN = (-0.15, 1.6)  # ... between these places on the P1 -> P4 ruler
 OTHER_BW = 0.03          # ruler units: peaks of several wells this close are one species
@@ -105,28 +104,12 @@ def save_wt_choice(run, wt: int) -> None:
     tmp.replace(path)
 
 
-BAND_LABELS = ("HOM1", "HOM2", "HET1", "HET2")
-
-
 def marked_bands(run) -> Dict[str, Tuple[int, ...]]:
-    """The operator's standard marks for *run* from the mark library: per
-    well the four product bands (HOM1, HOM2, HET1, HET2), in the standard's
-    scans.  Marks are the truth: such a well keeps them."""
-    import mark_library
-    out = {}
-    try:
-        wells = mark_library.load_run(Path(str(run)).name)
-    except Exception:                                           # noqa: BLE001
-        return {}
-    for w, e in wells.items():
-        if not isinstance(e, dict):
-            continue
-        by = {name.upper(): x for x, name in mark_library._as_pairs(e.get("std"))}
-        if all(k in by for k in BAND_LABELS):
-            q = tuple(int(by[k]) for k in BAND_LABELS)
-            if all(b > a for a, b in zip(q, q[1:])):
-                out[w] = q
-    return out
+    """The operator's standard marks for *run* (std_marks): per well the four
+    product bands (HOM1, HOM2, HET1, HET2), in the standard's scans.  Marks
+    are the truth: such a well keeps them."""
+    import std_marks
+    return std_marks.bands(run, n=K)
 
 
 def _marked_offset(C, marks) -> Optional[float]:
@@ -277,19 +260,6 @@ def _last_strong(c):
     return xs[-K:] if len(xs) >= K else None
 
 
-def _marked_tolerance(marks, gaps) -> np.ndarray:
-    """Per gap, the tolerance the operator's marks show: how far each marked
-    well's gap strays from the plate's after one common stretch, with a
-    margin (MARK_TOL_MARGIN); never tighter than GAP_TOL.  Some fragments'
-    homoduplex gap varies far more between capillaries than the others."""
-    r = []
-    for q in marks.values():
-        g = np.diff(q).astype(float)
-        r.append(np.abs(np.log(g / (g.sum() / gaps.sum() * gaps))))
-    worst = np.max(r, 0)
-    return np.maximum(GAP_TOL, np.exp(MARK_TOL_MARGIN * worst))
-
-
 def fit_quads(C, off, marks=None):
     """Each well's four product bands, the plate's gap and band-height
     patterns.  *marks*: {well: four bands} the operator marked; those wells
@@ -299,7 +269,8 @@ def fit_quads(C, off, marks=None):
     if marks:
         gaps = np.median([np.diff(q) for q in marks.values()], 0).astype(float)
         prof = np.median([_std_profile(C[w], q) for w, q in marks.items()], 0)
-        tol = _marked_tolerance(marks, gaps)
+        import std_marks
+        tol = std_marks.tolerance(marks, gaps, GAP_TOL)
     else:
         init = [np.diff(q) for q in (_last_strong(c) for c in C.values() if c["sharp"]) if q]
         if len(init) < 3:
