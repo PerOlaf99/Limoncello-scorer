@@ -722,6 +722,10 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
         f = c["f"]
         m = pm.maps.get(w)
         peaks, warnings, notes = [], [], list(pm.notes[-1:]) + [wt_note(pm)]
+        if getattr(pm, "run", None):
+            import ctce_variants as V
+            notes.append(f"Fragment: {V.fragment_of(pm.run)} ({len(vlist)} variant"
+                         f"{'' if len(vlist) == 1 else 's'} on its list; Fragment… to rename)")
         call, frac = "no call", None
         oth = []
         if w not in Q:

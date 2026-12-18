@@ -75,6 +75,27 @@ def fragment_of(run) -> str:
     return m.group(1).upper() if m else name
 
 
+def set_fragment(runs, name: str) -> None:
+    """Name the fragment of *runs* (run names or folders): their variant
+    list is that fragment's.  An empty *name* goes back to the run name's
+    P#F# (or the run's own name).  For labs whose run names do not carry
+    the fragment as P#F#."""
+    d = _read()
+    table = d.setdefault("runs", {})
+    for run in runs:
+        key = Path(str(run)).name
+        if name.strip():
+            table[key] = name.strip()
+        else:
+            table.pop(key, None)
+    _write(d)
+
+
+def named_fragment(run) -> bool:
+    """Whether the run's fragment was named by the operator."""
+    return Path(str(run)).name in (_read().get("runs") or {})
+
+
 def ruler_of(pm) -> str:
     roles = getattr(pm, "roles", None) or ("HOM", "HOM", "HET", "HET")
     return ",".join(roles)

@@ -97,3 +97,17 @@ def test_a_peak_named_as_a_listed_variant():
     x = int(round(T[w]["_c"][0] + data["off"]))
     q = G.peaks_from_scans(pm, tr, [x], fixed={x: "V4:homo"})[0]
     assert q["role"] == "V4 homo" and q["vid"] == 4 and q["variant"] == "homo" and 0 < q["r"] < 1
+
+
+
+def test_a_fragment_named_by_the_operator():
+    """Other labs' run names carry no P#F#: the operator names the fragment."""
+    assert V.fragment_of("2027-03-01_plate7_Run01") == "2027-03-01_plate7_Run01"
+    V.set_fragment(["2027-03-01_plate7_Run01", "/data/2027-03-02_plate8_Run01"], "BRCA1-ex11")
+    assert V.fragment_of("2027-03-01_plate7_Run01") == "BRCA1-ex11"
+    assert V.fragment_of("2027-03-02_plate8_Run01") == "BRCA1-ex11" and V.named_fragment("2027-03-02_plate8_Run01")
+    a = V.add("2027-03-01_plate7_Run01", "HOM,HOM,HET,HET", 2, hom_r=0.3)
+    assert [v["id"] for v in V.variants("2027-03-02_plate8_Run01", "HOM,HOM,HET,HET")] == [a] == [3]
+    V.set_fragment(["070619_MIT149_P1F14_STDRun01"], "other")
+    V.set_fragment(["070619_MIT149_P1F14_STDRun01"], "")
+    assert V.fragment_of("070619_MIT149_P1F14_STDRun01") == "P1F14"

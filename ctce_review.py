@@ -40,7 +40,7 @@ import datetime as _dt
 import sys
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
@@ -174,6 +174,7 @@ class ReviewWindow(tk.Toplevel):
         eb.bind("<<ComboboxSelected>>", lambda e: self.set_engine(self.engine_var.get()))
         self.btn_swap = ttk.Button(top, text="Swap wild type", command=self.swap_wt, state="disabled")
         self.btn_swap.pack(side=tk.LEFT, padx=6)
+        ttk.Button(top, text="Fragment…", command=self.set_fragment).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(top, text="Save table…", command=self.save_table).pack(side=tk.RIGHT)
         ttk.Button(top, text="Scorer's calls…", command=self.choose_key).pack(side=tk.RIGHT, padx=(0, 6))
         ttk.Button(top, text="Optics card…", command=self.show_optics).pack(side=tk.RIGHT, padx=(0, 6))
@@ -345,6 +346,31 @@ class ReviewWindow(tk.Toplevel):
             return
         P.save_wt_choice(self.run, new, len(pm.bands))
         self.scored[self.run] = P.set_wt(pm._T, pm, new)
+        self.show(self.well)
+
+    def set_fragment(self):
+        """Name the fragment this run is of: the variant list (ctce_variants)
+        is kept per fragment and shared by its plates.  Suggested from the
+        run name's P#F#; any name (BRCA1-ex11) for other labs' run names."""
+        import ctce_variants as V
+        if self.run is None or self.correcting:
+            return
+        cur = V.fragment_of(self.run)
+        name = simpledialog.askstring(
+            "Fragment", f"Fragment of {self.run}\n(its variant list is shared by every run of the "
+            f"fragment; empty: from the run name)", initialvalue=cur, parent=self)
+        if name is None:
+            return
+        runs = [self.run]
+        others = [r.name for r in self.runs if r.name != self.run and V.fragment_of(r.name) != name.strip()]
+        if others and name.strip() and messagebox.askyesno(
+                "Fragment", f"Also for the other {len(others)} run(s) open here?\n" +
+                ", ".join(others[:6]) + (" …" if len(others) > 6 else ""), parent=self):
+            runs += others
+        V.set_fragment(runs, name)
+        pm = self.plate.get(self.run)
+        if getattr(pm, "mode", "") == "pattern" and getattr(pm, "run", None):
+            self._rescore_pattern()
         self.show(self.well)
 
     def set_engine(self, engine):

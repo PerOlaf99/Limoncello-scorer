@@ -66,9 +66,10 @@ homoduplexes, four heteroduplexes (F10 shows nine peaks).
   Per's 80-90 % was by eye, a sanity check, not a target: compare the two
   methods against his reviewed wells once there are many.
 
-### Done: the variant list per fragment (uncommitted at the time of writing)
+### Done: the variant list per fragment (`423d43b`; Fragment… button)
 - `ctce_variants.py`: `library/ctce_variants.json`, {fragment: variants},
-  fragment = P#F# in the run name; each variant: id (after the standard's
+  fragment = P#F# in the run name, or named with Fragment… in the review
+  (`set_fragment`, the file's "runs" table); each variant: id (after the standard's
   alleles), ruler (the standard's roles), hom_r, het_r (places on the
   standard's ruler, 0 first band, 1 last), source, seen wells.
 - Review right-click: new variant / V4 homo / V4 het / keep found variants;
