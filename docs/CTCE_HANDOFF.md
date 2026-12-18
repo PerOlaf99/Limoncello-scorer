@@ -1,5 +1,42 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-18 night (home): B01 low MF, text size
+
+Branch **`ctce-engine-optics`**, on top of `c485e19` (work, 15:48).
+
+**OY rs1695 T9 B01** (Per: a severe allelic imbalance close to a
+homozygote; the key says hom1). Three things were wrong:
+- **No MF on a sample pick.** The pick table's MF came only from labelled
+  peaks, i.e. the four standard bands on Ch3 (their own ~0.49). A main pick
+  on another channel now gets `PeakPicker.sample_mass_action`: the sample
+  duplexes at the marked bands + the dye offset the pick implies (B01: -11),
+  each counted only if a peak stands 3x noise within 4 scans, measured
+  between its own start/end. B01 reads 1.7 % (Per's drag: ~1.8 %), A01 49 %,
+  clean homozygotes 1.5-2.5 % (bleed at the empty positions), E03 13 %.
+- **2nd-derivative start/end.** The bar was 3x the trace-wide d2 noise (11
+  on B01 Ch2, against 8,700 at the apex), so baseline ripple was taken for
+  the lift-off (2143). Now max(3x noise, 2 % of the peak's own curvature,
+  `ONSET_CURV`): 2149-2164. 5 % cut E03's tail short (end 2454 of ~2468).
+- **CTCE review hid the small duplexes.** gen-2 found them (HOM2 84 sigma,
+  HET1 27 sigma) but `MIN_SHARE` (3 % of the well) dropped them. Once a
+  heteroduplex stands clear (`share_floor`), species under the floor are
+  shown (peak list, `minor=True`) and named in a note with the fraction
+  including them. The call still goes by the floor: letting them count
+  turned C06, C10, D10, G12 wrong (73/96 vs 76/96). Calls unchanged, 76/96.
+- **Roles from the mark names** (`_roles_from_marks`): with HOM/HET names on
+  the marks, gen-2 takes the band kinds from them; it had called HET2 (S4) a
+  homoduplex on this plate. 33 fractions moved (A01 57 % -> 51 %).
+- Tests: `tests/test_b01_low_mf.py` (data tests skip without the run).
+
+Still open: the wild type on this plate is S2 (dominates most wells), so B01
+reads "homozygous mutant 98 %" in CTCE review; Swap wild type works in
+pattern mode only.
+
+**Text size** (`ed98647`): View > Text size, Ctrl+= / Ctrl+- / Ctrl+0,
+9-18 pt, never below 9; `textsize.py`. `test_one_result_set::
+test_plate_map_docks_with_ctrl_p_and_shows_genotypes` fails at home with and
+without it (flaky; passed once).
+
 ## 2026-12-18 evening: continuing from home
 
 Branch **`ctce-engine-optics`**, everything pushed. Full suite: 705 passed,

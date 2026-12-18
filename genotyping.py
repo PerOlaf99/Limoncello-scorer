@@ -63,6 +63,12 @@ SATELLITE_FRAC = 0.05      # min height of a +A satellite vs the main peak
 SATELLITE_AMBIGUOUS_FRAC = 0.15
 MIN_PEAK_FRAC = 0.05       # peak candidates must stand off the segment floor
 VALLEY_CAP = 1.5           # hard bound on how far a peak's area may reach, in x
+ONSET_CURV = 0.02          # 2nd-derivative start/end: curvature this share of the
+                           # peak's own (at its apex) counts as lift-off / return
+SAMPLE_DUPLEX_R = 4        # scans: a sample duplex is looked for this close to where
+                           # the standard band + dye offset puts it
+SAMPLE_DUPLEX_SIGMA = 3.0  # ... and counts when it stands this many noise units clear
+SAMPLE_DYE_MAX = 25        # scans: largest believable sample/standard offset
                            # spacings, and the same reach as the heterozygote
                            # window: a peak can never measure into where a
                            # neighbouring allele could start.  The peak's own
@@ -2593,8 +2599,14 @@ class PeakPicker:
         falling flank (end).  Falls back to the valley boundaries (left/right)
         when no curvature threshold stands out."""
         d2, s2 = self._d2(col)
-        th = 3.0 * s2
         apex = int(apex)
+        # The trace-wide noise alone is far too low a bar beside a tall peak
+        # (B01 Ch2: 11 against 8,700 at the apex), so baseline ripple a few
+        # scans out was taken for the lift-off.  The peak's own curvature sets
+        # the bar; the noise stays the floor for a small peak.
+        a = d2[max(0, apex - 2):apex + 3]
+        own = float(-a.min()) if a.size else 0.0
+        th = max(3.0 * s2, ONSET_CURV * own)
         left = max(0, int(left))
         right = min(self.doc.acgt.shape[0] - 1, int(right))
         onset = None
@@ -3071,7 +3083,7 @@ class PeakPicker:
             return None
         species = self.labelled_species()
         if not any(m is rec or m.get("gid") == rec.get("gid") for m in species):
-            return None
+            return self.sample_mass_action(rec)
         hom, het = {}, 0.0
         for m in species:
             name = self.duplex_of(m)
@@ -3097,6 +3109,71 @@ class PeakPicker:
         return {"mf": (a_mut + 0.5 * het) / total,
                 "a_wt": a_wt, "a_mut": a_mut, "a_het": het, "ai": ai,
                 "n_homoduplex": len(hom)}
+
+    def sample_mass_action(self, rec):
+        """The mass-action MF of the *sample* a main pick belongs to, read
+        at the marked standard's positions.
+
+        The standard is marked on its own channel (HOM1, HOM2, HET1, HET2)
+        and the sample runs a few scans off it (the dye offset).  A pick on
+        another channel within SAMPLE_DYE_MAX of a standard band is that
+        sample duplex: the offset is the pick minus that band, and the other
+        duplexes are measured on the pick's channel at band + offset.  A
+        duplex counts only where a peak stands SAMPLE_DUPLEX_SIGMA noise
+        units clear within SAMPLE_DUPLEX_R scans, so a clean homozygote reads
+        0 rather than the noise under its empty positions.
+
+        Same formula and keys as ``mass_action``, plus ``offset`` and
+        ``sample`` ({label: (scan or None, area)}).  None when no standard is
+        marked on another channel or the pick is not near one of its bands."""
+        if not self.std or rec is None or rec.get("kind") != "main":
+            return None
+        col = int(rec["col"])
+        std_cols = {int(m["col"]) for m in self.records
+                    if m["kind"] == "main" and self.duplex_of(m)}
+        if not std_cols or col in std_cols:
+            return None
+        bands = sorted((int(x), str(n)) for x, n in self.std)
+        if not any(n.startswith("HOM") for _x, n in bands):
+            return None
+        x0, _n0 = min(bands, key=lambda b: abs(rec["scan"] - b[0]))
+        off = int(rec["scan"]) - x0
+        gaps = np.diff([x for x, _n in bands])
+        if abs(off) > SAMPLE_DYE_MAX or (gaps.size and abs(off) >= 0.5 * float(gaps.min())):
+            return None
+        y = np.asarray(self.doc.acgt[:, col], dtype=float)
+        d = np.diff(y)
+        sig = float(1.4826 * np.median(np.abs(d - np.median(d))) / np.sqrt(2)) + 1e-9
+        sample = {}
+        for x, n in bands:
+            if x == x0:
+                sample[n] = (int(rec["scan"]), float(rec["area"]))
+                continue
+            pk = self._detect(col, x + off, SAMPLE_DUPLEX_R)
+            if (pk is None or abs(pk["apex"] - (x + off)) > SAMPLE_DUPLEX_R
+                    or pk["height"] < SAMPLE_DUPLEX_SIGMA * sig):
+                sample[n] = (None, 0.0)
+            else:
+                # between the duplex's own start and end (2nd derivative), as
+                # the operator drags it: its valley can sit far out on the
+                # tail of a big neighbour (B01 HOM2 on HOM1's tail: 5,425
+                # valley to valley against 3,083 over the peak itself)
+                ra = region_area(y, pk["onset"], pk["end"])
+                sample[n] = (int(pk["apex"]), float(ra["area"] if ra else pk["area"]))
+        hom = {n: a for n, (_x, a) in sample.items() if n.startswith("HOM")}
+        het = sum(a for n, (_x, a) in sample.items() if n.startswith("HET"))
+        homs = sorted(hom.values(), reverse=True)
+        a_wt = homs[0] if homs else 0.0
+        a_mut = sum(homs[1:])
+        total = a_wt + a_mut + het
+        if total <= 0:
+            return None
+        h1, h2 = hom.get("HOM1"), hom.get("HOM2")
+        ai = h1 / (h1 + h2) if (h1 and h2 and h1 + h2 > 0) else None
+        return {"mf": (a_mut + 0.5 * het) / total, "a_wt": a_wt, "a_mut": a_mut,
+                "a_het": het, "ai": ai,
+                "n_homoduplex": sum(1 for a in hom.values() if a > 0),
+                "offset": off, "sample": sample}
 
     def _het_window(self):
         """How many scans count as one allelic position: a repeat (~ one base,

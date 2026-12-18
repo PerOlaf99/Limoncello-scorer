@@ -759,6 +759,23 @@ def _roles(T, pm):
 # --------------------------------------------------------------------------- #
 # calls
 # --------------------------------------------------------------------------- #
+def share_floor(g, pm) -> float:
+    """The share under which a species is not shown or counted in this
+    well: MIN_SHARE, but none at all once a heteroduplex stands clear (it
+    was detected PEAK_SIGMA above the noise, not broad).  A heteroduplex
+    forms only from two different strands, so its minor species belong in
+    the well's peaks and its fraction however small their share -- a severe
+    allelic imbalance (OY rs1695 B01: HOM2 1.7 %, HET1 0.5 % of the well,
+    at 84 and 27 noise units) showed only its main peak.  The call still
+    goes by the fraction (MIN_SHARE, HOM_MUT): on the same plate 15 hom2
+    wells carry such a small heteroduplex too, and Per scores them hom2."""
+    xs = g.get("x") or []
+    for k, sp in enumerate(pm.species):
+        if k < len(xs) and xs[k] is not None and sp.get("kind") == "hetero":
+            return 0.0
+    return MIN_SHARE
+
+
 def well_call(g, pm, plate_total) -> Dict[str, Any]:
     if not g.get("ok"):
         return dict(call="no call", reason=g.get("reason", ""))
@@ -773,8 +790,9 @@ def well_call(g, pm, plate_total) -> Dict[str, Any]:
     mut = 0.0
     present, novel = [], []
     co = g.get("coelute") or [None] * len(sh)
+    seen = [sh[k] >= MIN_SHARE for k in range(len(sh))]
     for k, sp in enumerate(pm.species):
-        if sh[k] < MIN_SHARE:
+        if not seen[k]:
             continue
         present.append(sp["name"] + ("" if sp["kind"] != "wt" else " (wt)"))
         if co[k] is False or (co[k] is None and sp["band"] is None):
@@ -783,7 +801,7 @@ def well_call(g, pm, plate_total) -> Dict[str, Any]:
             mut += sh[k]
         elif sp["kind"] == "hetero":
             mut += 0.5 * sh[k]
-    called = sum(sh[k] for k in range(len(sh)) if sh[k] >= MIN_SHARE) or 1.0
+    called = sum(sh[k] for k in range(len(sh)) if seen[k]) or 1.0
     frac = mut / called
     if novel:
         call = "novel variant"
@@ -793,7 +811,56 @@ def well_call(g, pm, plate_total) -> Dict[str, Any]:
         call = "mutant"
     else:
         call = "wild type"
-    return dict(call=call, fraction=round(float(frac), 4), present=present, novel=novel)
+    # below MIN_SHARE but proven by a clear heteroduplex: shown, not called
+    minor, mut_all = [], 0.0
+    if share_floor(g, pm) == 0.0:
+        for k, sp in enumerate(pm.species):
+            if g["x"][k] is None or sh[k] <= 0:
+                continue
+            if not seen[k]:
+                minor.append(f"{sp['name']} {100 * sh[k]:.1f} %")
+            mut_all += {"homo": 1.0, "hetero": 0.5}.get(sp["kind"], 0.0) * sh[k]
+    out = dict(call=call, fraction=round(float(frac), 4), present=present, novel=novel)
+    if minor:
+        tot_all = sum(sh[k] for k in range(len(sh)) if g["x"][k] is not None and sh[k] > 0) or 1.0
+        out["minor"] = minor
+        out["fraction_all"] = round(float(mut_all / tot_all), 4)
+    return out
+
+
+def _roles_from_marks(pm, folder) -> bool:
+    """The kind of each standard band from the names the operator gave the
+    marks (HOM1, HOM2, HET1, HET2), when the marked wells agree on them.
+    The plate statistics in _roles guess from which species is "seen alone";
+    on OY rs1695 T9 that called HET2 (S4) a homoduplex.  The wild type stays
+    the homoduplex that dominates most wells.  True if the names were used."""
+    import std_marks
+    names = []
+    for pairs in std_marks.all_marks(folder).values():
+        r = [std_marks._role(n) for _x, n in pairs]
+        if len(r) == len(pm.bands) and all(r):
+            names.append(tuple(k for k, _i in r))
+    if not names:
+        return False
+    roles = max(set(names), key=names.count)
+    if names.count(roles) < 0.5 * len(names) or "HOM" not in roles or "HET" not in roles:
+        return False
+    old = {k: sp.get("kind") for k, sp in enumerate(pm.species)}
+    homs = []
+    for k, sp in enumerate(pm.species):
+        if sp.get("band") is None:
+            continue
+        kind = "homo" if roles[sp["band"] - 1] == "HOM" else "hetero"
+        sp["kind"] = kind
+        if kind == "homo":
+            homs.append(k)
+    if not homs:
+        for k, kind in old.items():
+            pm.species[k]["kind"] = kind
+        return False
+    pm.wt = max(homs, key=lambda k: (pm.species[k].get("dominant", 0), pm.species[k].get("alone", 0)))
+    pm.species[pm.wt]["kind"] = "wt"
+    return True
 
 
 def standard_from_card(folder) -> Tuple[Optional[List[int]], str]:
@@ -836,6 +903,7 @@ def score_run(folder, channels="card") -> Tuple[Optional[PlateModel], Dict[str, 
     if pm is None:
         return None, {w: dict(call="no call", reason="no internal standard found", engine=ENGINE_VERSION)
                       for w in T}
+    _roles_from_marks(pm, folder)
     tots = [t["_g2"]["total"] for t in T.values() if t["_g2"].get("ok")]
     plate_total = float(np.median(tots)) if tots else 0.0
     out = {}
@@ -1041,6 +1109,7 @@ def _review_run(folder, channels="card", T=None):
             return None, {}, "the internal standard was not found on this plate"
         return None, {}, ("the standard's bands do not follow one ruler, and its four product "
                           "bands were not found either")
+    _roles_from_marks(pm, folder)
     tots = [t["_g2"]["total"] for t in T.values() if t["_g2"].get("ok")]
     plate_total = float(np.median(tots)) if tots else 0.0
     ok = [w for w, t in T.items() if t["_g2"].get("ok") and w in pm.maps]
@@ -1058,16 +1127,18 @@ def _review_run(folder, channels="card", T=None):
         peaks = []
         if g.get("ok"):
             co = g.get("coelute") or [None] * len(pm.species)
+            floor = share_floor(g, pm)
             for k, sp in enumerate(pm.species):
                 x = g["x"][k]
-                if x is None or g["share"][k] < MIN_SHARE:
+                if x is None or g["share"][k] <= 0 or g["share"][k] < floor:
                     continue
                 nov = co[k] is False or (co[k] is None and sp["band"] is None)
                 peaks.append(dict(scan=int(x), height=float(f[x]), net_height=float(f[x]),
                                   area=float(g["area"][k]), role=species_label(sp),
                                   species=k, kind=sp.get("kind"), novel=nov,
                                   color=KIND_COLOR["novel"] if nov else _color(sp),
-                                  saturated=_clipped(t, int(x))))
+                                  saturated=_clipped(t, int(x)),
+                                  minor=g["share"][k] < MIN_SHARE))
         if peaks:
             main = max(peaks, key=lambda p: p["area"])["scan"]
         elif m is not None:
@@ -1083,6 +1154,11 @@ def _review_run(folder, channels="card", T=None):
                  f"{abs(pm.dye_shift):.0f} scans {'ahead of' if pm.dye_shift < 0 else 'behind'} it"]
         if r.get("present"):
             notes.append("Present: " + ", ".join(r["present"]))
+        if r.get("minor"):
+            notes.append("Small, under the 3 % floor but with a clear heteroduplex: "
+                         + ", ".join(r["minor"]) + f" (fraction with them "
+                         f"{100 * r['fraction_all']:.1f} %; the call goes by the "
+                         "species above the floor)")
         ticks, shift = _ruler_ticks(pm, m) if m is not None else ([], 0.0)
         H = max([p["height"] for p in peaks] + [float(f[main]), 1.0])
         tr = dict(ys=f, H=float(H), std=t.get("_s"), std_shift=shift, ticks=ticks,
