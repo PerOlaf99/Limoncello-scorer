@@ -1,5 +1,55 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-18: where to pick up (genotyping guided by standard marks)
+
+Branch **`ctce-engine-optics`**, everything pushed (last code commit `33236c7`).
+Full suite: 676 passed. SNP benchmark unchanged: 1,079/1,138 calls (94.8 %),
+963/1,111 placements (`python tools/genotyping_qc/benchmark_snp.py --placement`,
+needs the OY disk 78B0C7DE1FA7081C).
+
+### Done
+- **Pattern mode reads Per's standard marks** (`69e5b97`): marked wells keep
+  their bands; the marks set the gap pattern, each gap's tolerance and the dye
+  offset. MIT149 P1F14 (`NVMe Disk/MIT/070619_MIT149_P1F14_STDRun01`): the
+  sample runs 15 scans ahead of its standard and its own bleed sat at offset 0;
+  bands now found in 95 wells (was 78, all wrong). The wild type there is S2:
+  press Swap wild type in the CTCE review.
+- **`std_marks.py`, marks for every engine** (`33236c7`): reads HOM1/HOM2/HET1/
+  HET2 (or HOM1/HOM2/HET when the heteroduplexes merge) from the mark library;
+  gaps, per-gap tolerance, sample offset.
+- **SNP engine (Genotype plate)** (`33236c7`):
+  - with marks, the standard's channel, spacing and gap spread come from them,
+    not the plate vote, so standards with unequal bands (pool standard, mutant
+    sample, three or more variants mixed) work; marked wells keep their bands;
+  - plate-vote mode flags "possible new allele" (place on the span, height vs
+    the well's own homoduplex) for a homoduplex between Homo2 and the
+    heteroduplexes; the call is not changed (on the CYBA plates such peaks are
+    mostly ssDNA: counting them changed 6 of Per's calls for 1 gain);
+  - a well whose sample's main peak lies on no band while the bands read under
+    25 % of it is a no call, "standard misplaced?" (skipped on plates found
+    without a sample product, where the offset is a guess);
+  - ESD view: rings only on what the engine measured, not on primers.
+- MIT149 with the SNP engine now: A11, B11, B12 = 2 (Per's calls); C03 2 and
+  flagged; B06 still 1/2 with the flag (Per: new allele).
+- Why the SNP engine failed on MIT149 before: it is a nuclear SNP caller
+  (hom1/hom2/het, het needs a heteroduplex at 20 %), it expected an equimolar
+  heterozygous standard, and in columns 1, 11, 12 the HOM1-HOM2 gap is half
+  the plate's, so it took the standard's small front peak + HOM1 as the pair.
+
+### Open, in order
+1. **B06-type wells**: an extra homoduplex many times the well's own (B06:
+   13x) could become the call "new allele"; the same rule would hit Per's
+   CYBA N1 Run02 B11/C11 hets. Needs Per's decision.
+2. **Wire `std_marks` into the pool review and ladders** (the module is
+   generic; nothing reads it there yet).
+3. Two engines overlap for CTCE plates: the SNP engine (nuclear SNPs) and the
+   CTCE review's pattern mode (mtDNA, mutant fraction). Nothing stops running
+   the wrong one; consider a hint in the plate note.
+4. Pattern mode: H12 on MIT149 is still misfitted (tall sample peak put on a
+   heteroduplex).
+5. The earlier list (2026-12-17 section below): a second reviewed Lavage
+   fragment, gen-2 no-product floor, the 5 tumour mutants lost to the pair rule.
+
 ## 2026-12-17: where to pick up (from home)
 
 Branch **`ctce-engine-optics`**, everything pushed (last commit `1e82d80`):
