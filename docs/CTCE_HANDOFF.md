@@ -67,8 +67,9 @@ needs the OY disk 78B0C7DE1FA7081C).
    Review: drag marks a span's top (`_plot_release`); clicked novel/other
    peaks count as mutant (`variant` homo ahead of the first het band, else
    hetero behind the standard's last homoduplex; right-click -2/-3 to say);
-   `mass_action_fraction` (hets / 2 x reference homo) gives MIT149 B06 92 %
-   (Per: 80-90 %; his peak-table areas also 92 %). `std_marks.outliers`
+   which free peak is the variant's homoduplex: `_variant_by_mass_action`
+   (het^2 ~ 4 ref x hom; Per: B06's peak behind HOM3 is a new HOM4).
+   B06: all peaks 74.6 %, `mass_action_fraction` 84.6 % (Per: 80-90 %). `std_marks.outliers`
    leaves out a marked well off the others' spacing (B06's 4-peak marks name
    2859 HET1; it is HOM3). Menu: Mark peaks as standard, with roles (H/X). B06's automatic call is still "no product":
    its product is off the four bands, and the floor counts only those.

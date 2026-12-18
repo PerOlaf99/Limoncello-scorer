@@ -613,7 +613,8 @@ class ReviewWindow(tk.Toplevel):
             if self.gen2 and oth:
                 T.insert(tk.END, "  counted as another variant's " + ", ".join(
                     f"{'homoduplex' if q['variant'] == 'homo' else 'heteroduplex'} (scan {q['scan']}"
-                    f"{', as you named it' if q.get('variant_said') else ''})" for q in oth)
+                    f"{', as you named it' if q.get('variant_said') else ', by mass action' if q.get('variant_how') else ''})"
+                    for q in oth)
                     + "; right-click a peak to change\n", "note")
                 ma = G.mass_action_fraction(peaks)
                 if ma is not None:

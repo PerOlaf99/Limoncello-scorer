@@ -1147,4 +1147,32 @@ def peaks_from_scans(pm, tr, scans, fixed=None) -> List[Dict[str, Any]]:
                                     else "homo")
             q["variant_said"] = bool(said)
         out.append(q)
+    _variant_by_mass_action(out)
     return out
+
+
+def _variant_by_mass_action(peaks) -> None:
+    """Which clicked peak of another variant is its homoduplex: the one (or
+    none) under which (heteroduplexes)^2 ~ 4 x reference homoduplex x the
+    variant's homoduplex best holds (mass action, Ekstrøm et al. 2007).  A
+    new variant's homoduplex may run behind the standard's (MIT149 B06: the
+    dominant peak behind HOM3 is HOM4, its heteroduplexes later still).
+    Peaks the operator named are kept; the rest are set in place."""
+    free = [q for q in peaks if q.get("variant") and not q.get("variant_said")]
+    ref = sum(float(q.get("area") or 0) for q in peaks if q.get("kind") == "wt")
+    if not free or ref <= 0:
+        return
+    said_hom = sum(float(q["area"]) for q in peaks if q.get("variant_said") and q["variant"] == "homo")
+    fixed_het = sum(float(q.get("area") or 0) for q in peaks if q.get("kind") == "hetero"
+                    or (q.get("variant_said") and q["variant"] == "hetero"))
+    eps = 0.01 * max(float(q.get("area") or 0) for q in peaks)
+    best = None
+    for c in [None] + (free if said_hom <= 0 else []):     # one named: the rest are its hets
+        hom = said_hom + (float(c["area"]) if c is not None else 0.0)
+        het = fixed_het + sum(float(q["area"]) for q in free if q is not c)
+        sc = abs(np.log((het + eps) ** 2 / (4 * ref * (hom + eps))))
+        if best is None or sc < best[0]:
+            best = (sc, c)
+    for q in free:
+        q["variant"] = "homo" if q is best[1] else "hetero"
+        q["variant_how"] = "mass action"

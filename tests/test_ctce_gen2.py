@@ -232,29 +232,27 @@ def test_ruler_marks_leave_out_ladder_bands(tmp_path, monkeypatch):
 
 
 def test_a_variant_the_standard_lacks_counts_in_your_fraction():
-    """B06 (MIT149): a spot dominated by a variant the standard lacks.  Its
-    peaks, clicked, count as mutant: a homoduplex ahead of the standard's
-    heteroduplexes, a heteroduplex after them -- or as the operator names it."""
-    T = _plate(seed=3)
-    pm, res, why = G.review_run("x", channels=[3, 4], T=T)
-    w = next(w for w in T if T[w]["_gt"] == "wt")
-    tr = res[w]["_trace"]
-    ticks = [int(round(t["scan"])) for t in tr["ticks"]]
-    wt_scan = next(p["scan"] for p in res[w]["peaks"] if p["kind"] == "wt")
-    mid = int((ticks[0] + ticks[1]) / 2)            # between S1 and S2: a homoduplex
-    late = ticks[3] + 30                            # behind S4: a heteroduplex
-    f = tr["ys"].copy()
-    f[mid], f[late] = 4 * f[wt_scan], 2 * f[wt_scan]       # make them peaks, taller than wt
-    tr = dict(tr, ys=f)
-    named = G.peaks_from_scans(pm, tr, [wt_scan, mid, late])
-    var = {p["scan"]: p["variant"] for p in named if p.get("variant")}
-    assert var == {mid: "homo", late: "hetero"}
-    h = {p["scan"]: p["area"] for p in named}
-    want = (h[mid] + 0.5 * h[late]) / sum(h.values())
-    assert G.mutant_fraction(named) == pytest.approx(want) and want > 0.1
-    said = G.peaks_from_scans(pm, tr, [wt_scan, mid, late], fixed={late: -2})
-    assert next(p for p in said if p["scan"] == late)["variant"] == "homo"
-    assert G.mutant_fraction(said) > G.mutant_fraction(named)
+    """MIT149 B06 (areas from Per's peak table): a new variant dominates.  Its
+    homoduplex (behind the standard's HOM3, a new HOM4) is picked by mass
+    action -- hets^2 ~ 4 x reference homo x variant homo -- not by position;
+    the operator can say otherwise."""
+    def peaks():
+        return [dict(scan=2843, kind="wt", area=11318.0),
+                dict(scan=2979, kind="novel", variant="hetero", variant_said=False, area=155222.0),
+                dict(scan=3132, kind="hetero", area=37239.0),
+                dict(scan=3146, kind="novel", variant="hetero", variant_said=False, area=19392.0),
+                dict(scan=3205, kind="novel", variant="homo", variant_said=False, area=48620.0)]
+    q = peaks()
+    G._variant_by_mass_action(q)
+    assert {p["scan"]: p["variant"] for p in q if "variant" in p} == {2979: "homo", 3146: "hetero", 3205: "hetero"}
+    tot = sum(p["area"] for p in q)
+    assert G.mutant_fraction(q) == pytest.approx((155222 + 0.5 * (37239 + 19392 + 48620)) / tot)
+    het = 37239 + 19392 + 48620
+    assert G.mass_action_fraction(q) == pytest.approx(het / (2 * 11318) / (1 + het / (2 * 11318)))
+    q = peaks()
+    q[4].update(variant="homo", variant_said=True)       # the operator says 3205 is the homoduplex
+    G._variant_by_mass_action(q)
+    assert q[4]["variant"] == "homo" and q[1]["variant"] == "hetero"
 
 
 def test_dragging_across_a_peak_marks_its_top():
