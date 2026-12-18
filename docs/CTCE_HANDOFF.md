@@ -1,88 +1,94 @@
 # CTCE handoff (2026-11-19, work PC)
 
-## 2026-12-18: where to pick up (genotyping guided by standard marks)
+## 2026-12-18: where to pick up (standard marks everywhere; multi-allele standards)
 
-Branch **`ctce-engine-optics`**, everything pushed (last code commit `33236c7`).
-Full suite: 676 passed. SNP benchmark unchanged: 1,079/1,138 calls (94.8 %),
-963/1,111 placements (`python tools/genotyping_qc/benchmark_snp.py --placement`,
-needs the OY disk 78B0C7DE1FA7081C).
+Branch **`ctce-engine-optics`**, everything pushed (last code commit `7e66c2f`).
+Full suite: 694 passed, 5 skipped (`xvfb-run -a .venv/bin/python -m pytest -q`).
+SNP benchmark unchanged: 1,079/1,138 calls (94.8 %), 963/1,111 placements
+(`python tools/genotyping_qc/benchmark_snp.py --placement`, needs the OY disk
+78B0C7DE1FA7081C).
 
-### Done
-- **Pattern mode reads Per's standard marks** (`69e5b97`): marked wells keep
-  their bands; the marks set the gap pattern, each gap's tolerance and the dye
-  offset. MIT149 P1F14 (`NVMe Disk/MIT/070619_MIT149_P1F14_STDRun01`): the
-  sample runs 15 scans ahead of its standard and its own bleed sat at offset 0;
-  bands now found in 95 wells (was 78, all wrong). The wild type there is S2:
-  press Swap wild type in the CTCE review.
-- **`std_marks.py`, marks for every engine** (`33236c7`): reads HOM1/HOM2/HET1/
-  HET2 (or HOM1/HOM2/HET when the heteroduplexes merge) from the mark library;
-  gaps, per-gap tolerance, sample offset.
-- **SNP engine (Genotype plate)** (`33236c7`):
-  - with marks, the standard's channel, spacing and gap spread come from them,
-    not the plate vote, so standards with unequal bands (pool standard, mutant
-    sample, three or more variants mixed) work; marked wells keep their bands;
-  - plate-vote mode flags "possible new allele" (place on the span, height vs
-    the well's own homoduplex) for a homoduplex between Homo2 and the
-    heteroduplexes; the call is not changed (on the CYBA plates such peaks are
-    mostly ssDNA: counting them changed 6 of Per's calls for 1 gain);
-  - a well whose sample's main peak lies on no band while the bands read under
-    25 % of it is a no call, "standard misplaced?" (skipped on plates found
-    without a sample product, where the offset is a guess);
-  - ESD view: rings only on what the engine measured, not on primers.
-- MIT149 with the SNP engine now: A11, B11, B12 = 2 (Per's calls); C03 2 and
-  flagged; B06 still 1/2 with the flag (Per: new allele).
-- Why the SNP engine failed on MIT149 before: it is a nuclear SNP caller
-  (hom1/hom2/het, het needs a heteroduplex at 20 %), it expected an equimolar
-  heterozygous standard, and in columns 1, 11, 12 the HOM1-HOM2 gap is half
-  the plate's, so it took the standard's small front peak + HOM1 as the pair.
+### Done: the operator's standard marks guide every engine
+`std_marks.py` reads the marks from the mark library for all engines:
+- **SNP engine** (`33236c7`): with marks, the standard's channel, spacing and
+  gap spread come from them, not the plate vote, so standards with unequal
+  bands (pool, mutant sample, three or more variants) work. Plate-vote mode
+  flags "possible new allele" without changing the call. "Standard
+  misplaced?" no-call. ESD rings only on what was measured.
+- **Pattern mode** (`69e5b97`): marked wells keep their bands; the marks set
+  the gaps, each gap's tolerance and the dye offset. MIT149 P1F14: bands in 95
+  wells (was 78, all wrong).
+- **Pool review** (`d9f4507`, `std_marks.anchors`: one band, any name).
+- **Fragment sizing** (`6d5f6ab`, `std_marks.ladder_bands`: marks named by a
+  length in bp; Manual genotyping ▸ Mark peaks as ladder bands…).
+- **Gen-2 ruler** (`4f4c88c`, `std_marks.ruler_bands`): the ruler is laid at
+  the marks. The ruler-or-pattern choice is still made without marks (a
+  marked ruler misreads MIT149's compressed columns 11-12). Gen-1 uses no
+  standard. All 8 marked runs gave identical results before and after.
+- **Outlier marks** (`b764716`, `std_marks.outliers`): a marked well whose
+  spacing is over 2x off the other marked wells' is left out, with a note.
+  MIT149 B06 is flagged: its 4-peak marks name 2859 HET1, but it is HOM3.
+
+### Done: multi-allele standards (`1d62962`, `b764716`)
+MIT149 P1F14's standard was made from tumour DNA with three variants: three
+homoduplexes, four heteroduplexes (F10 shows nine peaks).
+- **Marking**: Mark peaks as standard takes up to 9 peaks and asks the role
+  of each (H/X) when more than four are picked; Mark peaks as standard, with
+  roles (H/X)… asks for any number (three alleles on four peaks = H H H X).
+  Named HOM1..n, HET1..m; `std_marks.pattern_bands` reads them, `bands_of`
+  refuses them so 4-band readers never misread them.
+- **Fit** (`ctce_pattern.fit_multi`): the four tallest bands from the standard
+  alone, the weak ones placed one by one from the marks (`SNAP_REL` 0.45).
+- **Alleles**: heteroduplexes assigned to allele pairs by mass action
+  (`_assign_hets`); each allele = its homoduplex + half its heteroduplexes; an
+  allele counts with a heteroduplex of its own (>= 3 %) or a homoduplex
+  >= 25 % of the well (mtDNA homoplasmy has no heteroduplex).
+- **No wild type assumed** (Per): bands named by elution; the plate's
+  reference is the homoduplex biggest in most wells; each well's fraction is
+  everything but it, 0-100 %. Swap wild type moves to the next homoduplex;
+  kept per band count (`wt7` in `library/ctce_plates.json`). Four-band
+  standards keep S1 as wild type (hand-scored plates; T231's mutant
+  dominates most wells, so "most common" would flip them).
+- Tested on a synthetic 3-allele plate and on MIT149 with my provisional
+  7-band marks (in memory only): 79 WT, 7 mutant, 9 no product, 1 no call.
+
+### Done: the review window (`b764716`, `7e66c2f`)
+- Drag across a peak marks the top of the span (`_plot_release`).
+- Clicked peaks of a variant the standard lacks count in "Mutant fraction
+  from your peaks". Which one is the variant's homoduplex is decided by mass
+  action, hets^2 ~ 4 x reference homo x variant homo
+  (`_variant_by_mass_action`), not by position: Per says B06's dominant peak
+  behind HOM3 is a new HOM4. Right-click ▸ other variant: homoduplex /
+  heteroduplex overrides; a named homoduplex makes the rest its hets.
+- Second line, `mass_action_fraction`: hets / (2 x reference homo), for a
+  variant whose homoduplex is not seen.
+- B06 with S2 as reference: 74.6 % from all peaks, 84.6 % by mass action.
+  Per's 80-90 % was by eye, a sanity check, not a target: compare the two
+  methods against his reviewed wells once there are many.
+
+### Waiting on Per
+- Mark MIT149's seven standard peaks along row A with roles
+  (H H H X X X X), so the plate is read as a three-allele standard. The role
+  dialog has not been clicked through on screen.
+- Re-mark B06's standard with roles (H H H X, or H H H X X with 3142).
+- Review MIT149 and the 3D testis plates: the reviewed wells are the training
+  and test set for peak detection.
 
 ### Open, in order
-1. **B06-type wells**: an extra homoduplex many times the well's own (B06:
-   13x) could become the call "new allele"; the same rule would hit Per's
-   CYBA N1 Run02 B11/C11 hets. Needs Per's decision.
-2. Marks are wired into the SNP engine, pattern mode, the pool review
-   (`std_marks.anchors`) and fragment sizing (`std_marks.ladder_bands`: marks
-   named by a length in bp, Manual genotyping ▸ Mark peaks as ladder bands…).
-   Gen-2's ruler reads them too (`std_marks.ruler_bands`, any names but
-   lengths); the ruler-or-pattern choice is still made without marks (a
-   marked ruler on MIT149 misreads columns 11-12: its single template-scan
-   dye offset stretches in compressed capillaries). Gen-1 uses no standard.
-   Multi-allele standards (2026-12-18):
-   Mark peaks as standard takes up to 9 peaks with roles (HOM1..n,
-   HET1..m); `std_marks.pattern_bands` reads them (and `bands_of` refuses
-   such wells, so 4-band readers never misread them); `ctce_pattern` with
-   `roles` fits the four tallest from the standard alone
-   (`_candidates(sample=False)`, `_best_quad(mass=False)`), places the weak
-   bands one by one (`SNAP_REL` 0.45 of the nearest gap), assigns
-   heteroduplexes to allele pairs by mass action (`_assign_hets`), and
-   counts an allele with a heteroduplex of its own, or a homoduplex >= 25 %
-   of the well (homoplasmy has no heteroduplex). No wild type is
-   assumed: bands are named HOM1.., HET1.. by elution and the reference is
-   the homoduplex biggest in most wells (Per, 2026-12-18). Reference choice
-   kept per band count (`wt7`). 4-band plates identical (8 marked runs).
-   MIT149 with provisional 7-band marks (mine, in memory: front peak + Per's
-   four + two tail peaks): 79 WT, 7 mutant, 9 no product, 1 no call; same
-   main four as the 4-band fit except C12, H12. Needs Per's real 7-peak
-   marks; the role dialog not yet clicked through on screen.
-   Review: drag marks a span's top (`_plot_release`); clicked novel/other
-   peaks count as mutant (`variant` homo ahead of the first het band, else
-   hetero behind the standard's last homoduplex; right-click -2/-3 to say);
-   which free peak is the variant's homoduplex: `_variant_by_mass_action`
-   (het^2 ~ 4 ref x hom; Per: B06's peak behind HOM3 is a new HOM4).
-   B06: all peaks 74.6 %, `mass_action_fraction` 84.6 % (Per: 80-90 %). `std_marks.outliers`
-   leaves out a marked well off the others' spacing (B06's 4-peak marks name
-   2859 HET1; it is HOM3). Menu: Mark peaks as standard, with roles (H/X). B06's automatic call is still "no product":
-   its product is off the four bands, and the floor counts only those.
-   tests/test_view_controls.py::test_more_selected_than_graphs_is_said_not_hidden
-   started failing 2026-12-18 afternoon with sequence_analyzer.py unchanged
-   (list box keeps 2 of 4 selected under xvfb); not investigated further.
-3. Two engines overlap for CTCE plates: the SNP engine (nuclear SNPs) and the
-   CTCE review's pattern mode (mtDNA, mutant fraction). Nothing stops running
-   the wrong one; consider a hint in the plate note.
-4. Pattern mode: H12 on MIT149 is still misfitted (tall sample peak put on a
-   heteroduplex).
-5. The earlier list (2026-12-17 section below): a second reviewed Lavage
-   fragment, gen-2 no-product floor, the 5 tumour mutants lost to the pair rule.
+1. B06's automatic call is "no product": its product is off the standard's
+   bands, and the product floor counts only those. A dominant variant the
+   standard lacks should get a call ("new variant").
+2. Pattern mode: MIT149 H12 is misfitted; E11 finds no bands; B11/B12 are
+   "no product" (low-product edge wells; Per calls them 2).
+3. 3D testis study: if most spots on a plate are mutant-dominant, "most
+   common" picks the wrong reference; a study-wide reference may be needed.
+4. Two engines overlap for CTCE plates: the SNP engine (nuclear SNPs) and the
+   review's pattern mode (mtDNA, mutant fraction). Consider a hint.
+5. `tests/test_view_controls.py::test_more_selected_than_graphs_is_said_not_hidden`
+   failed twice this afternoon (the list box kept 2 of 4 selected under
+   xvfb), then passed: flaky, not investigated.
+6. From 2026-12-17: a second reviewed Lavage fragment, the gen-2 no-product
+   floor, the 5 tumour mutants lost to the pair rule.
 
 ## 2026-12-17: where to pick up (from home)
 
