@@ -4588,6 +4588,23 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if not targets:
             self.status_var.set("Select wells first.")
             return
+        roles = None
+        many = max((pk.standard_peak_count() for pk in targets), default=0)
+        if many > 4:
+            text = simpledialog.askstring(
+                "Internal standard",
+                f"{many} standard peaks picked: a standard of more than two alleles.\n"
+                "Give the role of each peak in scan order: H for a homoduplex,\n"
+                "X for a heteroduplex (e.g. H H H X X X X for three alleles\n"
+                "whose standard shows four heteroduplexes).",
+                parent=self)
+            if text is None:
+                return
+            tok = [t for t in re.split(r"[\s,;]+", text.strip().upper()) if t]
+            if len(tok) == 1 and len(tok[0]) == many:
+                tok = list(tok[0])
+            roles = ["HOM" if t in ("H", "HOM", "HOMO") else "HET" if t in ("X", "HET", "HETERO") else t
+                     for t in tok]
         length = simpledialog.askstring(
             "Internal standard",
             "Fragment length (bp) of the standard — the same for the four\n"
@@ -4607,7 +4624,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         done, failed, pairs = [], [], []
         for pk in targets:
             try:
-                pk.mark_std(length_bp)
+                pk.mark_std(length_bp, roles=roles if pk.standard_peak_count() == many else None)
             except ValueError as e:
                 failed.append(f"{pk.doc.well}: {e}")
                 continue

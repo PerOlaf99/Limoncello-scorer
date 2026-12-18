@@ -865,6 +865,8 @@ BAND_GRID = 1.0          # template scans between points of the other-wells band
 
 def species_label(sp) -> str:
     """"S2 wild type", "S1 homo", "S3 het", "novel S2+0.39 het"."""
+    if sp.get("name", "").startswith(("HOM", "HET")):    # a standard of more alleles
+        return sp["name"] + (" (most common)" if sp.get("kind") == "wt" else "")
     return f"{sp['name']} {KIND_TEXT.get(sp.get('kind'), '')}".strip()
 
 
@@ -978,6 +980,14 @@ def _review_run(folder, channels="card", T=None):
     if len(T) < 12:
         return None, {}, "too few wells"
     import std_marks
+    import ctce_pattern as P
+    roles, pmarks = P.marked_pattern(folder)
+    if roles:      # the operator marked a standard of more alleles: pattern mode, as marked
+        chs = channels or is_channels(T)
+        pp, data = P.plate_model(T, chs, wt=P.wt_choice(folder, len(roles)), marks=pmarks, roles=roles)
+        if pp is not None:
+            pp._T = T
+            return pp, P.well_results(T, pp, data), ""
     marks = std_marks.ruler_bands(folder)
     pm = plate_model(T, channels)
     # the plate ruler or pattern mode is chosen as without marks (a marked

@@ -2871,7 +2871,7 @@ class PeakPicker:
         n_hom = 1 if n == 3 else min(n, 2)
         return (["HOM1", "HOM2"][:n_hom] + ["HET1", "HET2"][:n - n_hom])
 
-    def _standard_mains(self):
+    def _standard_mains(self, limit=4):
         """The picked mains of the last-picked channel, in scan order.
 
         The internal standard's four duplexes are one fragment separated by
@@ -2886,7 +2886,7 @@ class PeakPicker:
                            key=lambda m: m["scan"])
         if len(col_mains) < 2:
             raise ValueError("Need ≥ 2 standard main peaks on the same channel.")
-        return col_mains[:4]
+        return col_mains[:limit]
 
     def _position_mains(self):
         """The picked mains of ONE allelic position on the last-picked channel.
@@ -2941,16 +2941,39 @@ class PeakPicker:
         self.std_auto = None
         return "Ladder bands set: " + ", ".join(f"{n} bp@{x}" for x, n in self.std)
 
-    def mark_std(self, length_bp=None):
+    def standard_peak_count(self):
+        """How many mains are picked on the last-picked channel."""
+        mains = [r for r in self.records if r["kind"] == "main"]
+        return len([m for m in mains if m["col"] == mains[-1]["col"]]) if mains else 0
+
+    def mark_std(self, length_bp=None, roles=None):
         """Tag the standard mains (scan order) as the four CTCE duplexes:
         HOM1, HOM2 (homoduplexes, one rs SNP base apart), HET1, HET2
         (heteroduplexes, one mismatch base from Watson/Crick re-annealing).
         All four are the same fragment, so a shared length (bp) is optional.
         The standard channel is the one of the last main you picked.
 
+        *roles* (["HOM", "HET", ...], one per picked main in scan order): a
+        standard of more alleles -- up to nine peaks, named HOM1, HOM2, ...
+        and HET1, HET2, ... in scan order (a standard made from a tumour with
+        three variants: three homoduplexes and their heteroduplexes).
+
         Raises ValueError with a plain-language reason, or returns a message."""
-        col_mains = self._standard_mains()
-        names = self._duplex_names(len(col_mains))
+        if roles:
+            col_mains = self._standard_mains(limit=9)
+            roles = [str(r).upper() for r in roles]
+            if len(roles) != len(col_mains):
+                raise ValueError(f"{len(col_mains)} standard peaks picked but {len(roles)} roles given.")
+            if any(r not in ("HOM", "HET") for r in roles) or "HOM" not in roles:
+                raise ValueError("Each role is HOM or HET, with at least one HOM.")
+            k = {"HOM": 0, "HET": 0}
+            names = []
+            for r in roles:
+                k[r] += 1
+                names.append(f"{r}{k[r]}")
+        else:
+            col_mains = self._standard_mains()
+            names = self._duplex_names(len(col_mains))
         self.std = [(m["scan"], n) for m, n in zip(col_mains, names)]
         self.length_bp = length_bp
         # The operator just re-marked this standard by hand, so it is no longer

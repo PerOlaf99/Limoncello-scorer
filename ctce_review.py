@@ -333,13 +333,16 @@ class ReviewWindow(tk.Toplevel):
         pm = self.plate.get(self.run)
         if self.correcting or getattr(pm, "mode", "") != "pattern":
             return
-        new = 1 - pm.wt
-        if not messagebox.askyesno(
-                "CTCE review", f"Make S{new + 1} the wild type and S{pm.wt + 1} the mutant "
-                f"homoduplex for {self.run}?  Every fraction becomes 1 − its present value.",
-                parent=self):
+        homs = getattr(pm, "homs", [0, 1])
+        new = homs[(homs.index(pm.wt) + 1) % len(homs)] if pm.wt in homs else homs[0]
+        text = (f"Make S{new + 1} the wild type and S{pm.wt + 1} the mutant homoduplex for "
+                f"{self.run}?  Every fraction becomes 1 − its present value.") if len(homs) == 2 else (
+                f"Make {P._band_name(pm, new)} the reference homoduplex instead of "
+                f"{P._band_name(pm, pm.wt)} for {self.run}?  (The standard has {len(homs)} "
+                f"homoduplexes: each press moves to the next.)")
+        if not messagebox.askyesno("CTCE review", text, parent=self):
             return
-        P.save_wt_choice(self.run, new)
+        P.save_wt_choice(self.run, new, len(pm.bands))
         self.scored[self.run] = P.set_wt(pm._T, pm, new)
         self.show(self.well)
 

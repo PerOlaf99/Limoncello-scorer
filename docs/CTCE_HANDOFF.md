@@ -47,6 +47,22 @@ needs the OY disk 78B0C7DE1FA7081C).
    lengths); the ruler-or-pattern choice is still made without marks (a
    marked ruler on MIT149 misreads columns 11-12: its single template-scan
    dye offset stretches in compressed capillaries). Gen-1 uses no standard.
+   Multi-allele standards (2026-12-18):
+   Mark peaks as standard takes up to 9 peaks with roles (HOM1..n,
+   HET1..m); `std_marks.pattern_bands` reads them (and `bands_of` refuses
+   such wells, so 4-band readers never misread them); `ctce_pattern` with
+   `roles` fits the four tallest from the standard alone
+   (`_candidates(sample=False)`, `_best_quad(mass=False)`), places the weak
+   bands one by one (`SNAP_REL` 0.45 of the nearest gap), assigns
+   heteroduplexes to allele pairs by mass action (`_assign_hets`), and
+   counts an allele only with a heteroduplex of its own. No wild type is
+   assumed: bands are named HOM1.., HET1.. by elution and the reference is
+   the homoduplex biggest in most wells (Per, 2026-12-18). Reference choice
+   kept per band count (`wt7`). 4-band plates identical (8 marked runs).
+   MIT149 with provisional 7-band marks (mine, in memory: front peak + Per's
+   four + two tail peaks): 79 WT, 7 mutant, 9 no product, 1 no call; same
+   main four as the 4-band fit except C12, H12. Needs Per's real 7-peak
+   marks; the role dialog not yet clicked through on screen.
 3. Two engines overlap for CTCE plates: the SNP engine (nuclear SNPs) and the
    CTCE review's pattern mode (mtDNA, mutant fraction). Nothing stops running
    the wrong one; consider a hint in the plate note.

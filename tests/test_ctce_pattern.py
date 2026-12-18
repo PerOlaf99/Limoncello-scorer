@@ -158,3 +158,104 @@ def test_marked_bands_are_read_from_the_mark_library(tmp_path, monkeypatch):
         "A02": {"std": [[2737, "HOM1"], [2790, "HOM2"]]},             # not all four: ignored
         "A03": {"verdict": "wrong"}})
     assert P.marked_bands("/data/RunX") == {"A01": (2726, 2778, 2952, 3053)}
+
+
+# --------------------------------------------------------------------------- #
+# a standard of three alleles (a tumour with two variants), as marked
+# --------------------------------------------------------------------------- #
+OFF7 = [0.0, 70.0, 130.0, 300.0, 350.0, 395.0, 425.0]   # S1..S7 from S1, average capillary
+ROLES7 = ("HOM", "HOM", "HOM", "HET", "HET", "HET", "HET")
+# S1 homo of allele B, S2 homo of allele A, S3 wild type; S4, S5 = A x wt,
+# S6, S7 = B x wt (the A x B heteroduplexes too weak to see)
+PAIRS7 = {3: (1, 2), 4: (1, 2), 5: (0, 2), 6: (0, 2)}
+
+
+def _shares7(pb, pa):
+    pw = 1 - pa - pb
+    return [pb * pb, pa * pa, pw * pw, pa * pw, pa * pw, pb * pw, pb * pw]
+
+
+def _well7(pb, pa, rng):
+    x = np.arange(N, dtype=float)
+    shift = rng.uniform(-150, 150)
+    g = np.diff(OFF7) * rng.uniform(0.88, 1.12, len(OFF7) - 1)
+    pos = list(P1 + shift + np.concatenate([[0.0], np.cumsum(g)]))
+    sample = sum(_g(x, x0, 120000.0 * s_ / 2, 4) for s_, x0 in zip(_shares7(pb, pa), pos))
+    sample = sample + _g(x, pos[0] - 420 + rng.normal(0, 10), 30000, 5)
+    std = sum(_g(x, x0, 30000.0 * s_, 4) for s_, x0 in zip(_shares7(0.15, 0.35), pos))
+    std = std + _g(x, pos[0] - 190, 40000, 18)
+    for k in range(6):
+        std += _g(x, pos[0] - 420 + 22 * k + rng.normal(0, 3), rng.uniform(2000, 8000), 5)
+    A = np.zeros((N, 4))
+    A[:, 1] = sample + 0.01 * std
+    A[:, 0] = 0.18 * sample + 0.2 * std
+    A[:, 3] = std + 0.023 * sample
+    A[:, 2] = 0.1 * A[:, 3]
+    A += rng.normal(0, 8, A.shape)
+    return dict(raw=A[:, 1].copy(), A=A, ys=A[:, 1].copy(), col=1, optics=OPTICS, path="",
+                _pos=[int(round(v)) for v in pos])
+
+
+GT7 = [(0.0, 0.0), (0.0, 0.2), (0.2, 0.0), (0.1, 0.1), (0.0, 0.4), (0.0, 0.05)]
+
+
+@pytest.fixture(scope="module")
+def plate7():
+    rng = np.random.default_rng(11)
+    T, gt = {}, {}
+    for i in range(96):
+        w = f"{'ABCDEFGH'[i // 12]}{i % 12 + 1:02d}"
+        gt[w] = GT7[i % len(GT7)]
+        T[w] = _well7(*gt[w], rng)
+    marks = {w: tuple(T[w]["_pos"]) for w in list(T)[:8]}
+    pm, data = P.plate_model(T, [3, 4], marks=marks, roles=ROLES7)
+    return T, gt, pm, P.well_results(T, pm, data), data
+
+
+def test_a_three_allele_standard_finds_its_bands_and_pairs(plate7):
+    T, gt, pm, res, data = plate7
+    assert pm.homs == [0, 1, 2] and len(pm.bands) == 7
+    assert pm.wt == 2                     # the homoduplex that dominates most wells
+    assert P.ref_name(pm) == "HOM3" and "HOM3 in" in P.wt_note(pm)
+    assert G.species_label(pm.species[2]) == "HOM3 (most common)" and G.species_label(pm.species[3]) == "HET1"
+    assert pm.pairs == PAIRS7             # heteroduplexes to their alleles, by mass action
+    right = sum(np.allclose(data["Q"][w], T[w]["_pos"], atol=3) for w in data["Q"])
+    assert right >= 92
+
+
+def test_three_allele_fractions_and_calls(plate7):
+    T, gt, pm, res, data = plate7
+    for w, (pb, pa) in gt.items():
+        r = res[w]
+        if pa + pb == 0:
+            assert r["call"] == "wild type", (w, r["notes"])
+        else:
+            assert r["call"] == "mutant", (w, r["fraction"])
+            assert r["fraction"] == pytest.approx(pa + pb, abs=0.04), (w, r["notes"])
+            fr = P.allele_fractions(pm, data["H"][w])
+            assert fr[0] == pytest.approx(pb, abs=0.04) and fr[1] == pytest.approx(pa, abs=0.04)
+
+
+def test_two_allele_fractions_are_the_hand_keys():
+    class PM:
+        homs, pairs = [0, 1], {2: (0, 1), 3: (0, 1)}
+    h = [70.0, 10.0, 12.0, 8.0]
+    fr = P.allele_fractions(PM, h)
+    assert fr[1] == pytest.approx((10 + 0.5 * 20) / 100) and fr[0] + fr[1] == pytest.approx(1)
+
+
+def test_a_multi_allele_standard_is_read_from_the_marks(tmp_path, monkeypatch):
+    import mark_library
+    import std_marks
+    monkeypatch.setattr(mark_library, "LIBRARY_DIR", tmp_path)
+    names = ["HOM1", "HOM2", "HOM3", "HET1", "HET2", "HET3", "HET4"]
+    mark_library.save_run("R7", {
+        "A01": {"std": [[2350 + int(o), n] for o, n in zip(OFF7, names)]},
+        "A02": {"std": [[2400 + int(o), n] for o, n in zip(OFF7, names)]},
+        "A03": {"std": [[2300, "HOM1"], [2370, "HOM2"], [2550, "HET1"], [2600, "HET2"]]}})
+    roles, marks = P.marked_pattern("R7")
+    assert roles == ROLES7 and sorted(marks) == ["A01", "A02"]
+    assert marks["A02"][0] == 2400
+    assert std_marks.bands("R7", n=4) == {"A03": (2300, 2370, 2550, 2600)}   # not misread as four
+    P.save_wt_choice("R7", 2, 7)
+    assert P.wt_choice("R7", 7) == 2 and P.wt_choice("R7") is None

@@ -70,6 +70,19 @@ def test_mark_std_labels_standard_peaks():
     assert pk.duplex_of(_rec(999, 0)) == ""
 
 
+def test_mark_std_takes_a_standard_of_more_alleles():
+    """Seven standard peaks with roles: three homoduplexes, four heteroduplexes."""
+    pk = _picker()
+    pk.records = [_rec(s, 0, gid=i) for i, s in enumerate((10, 30, 50, 70, 90, 110, 130))]
+    assert pk.standard_peak_count() == 7
+    pk.mark_std(roles=["HOM", "HOM", "HOM", "HET", "HET", "HET", "HET"])
+    assert [pk.duplex_of(r) for r in pk.records] == ["HOM1", "HOM2", "HOM3", "HET1", "HET2", "HET3", "HET4"]
+    with pytest.raises(ValueError):
+        pk.mark_std(roles=["HOM", "HET"])            # seven peaks, two roles
+    with pytest.raises(ValueError):
+        pk.mark_std(roles=["HET"] * 7)               # no homoduplex
+
+
 def test_export_rows_has_expected_columns():
     pk = _picker()
     pk.records = [_rec(100, 0, area=100, gid=1)]

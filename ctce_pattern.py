@@ -81,23 +81,28 @@ def _run_key(run) -> str:
     return Path(str(run)).name
 
 
-def wt_choice(run) -> Optional[int]:
-    """The homoduplex (0: S1, 1: S2) the operator said is the wild type."""
+def _wt_key(k: int) -> str:
+    return "wt" if k == K else f"wt{k}"         # a standard of more alleles: its own choice
+
+
+def wt_choice(run, k: int = K) -> Optional[int]:
+    """The homoduplex the operator said is the wild type: its band index
+    (0: S1, 1: S2, ...) on a standard of *k* bands."""
     try:
         d = json.loads(_plates_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    v = (d.get(_run_key(run)) or {}).get("wt")
-    return v if v in (0, 1) else None
+    v = (d.get(_run_key(run)) or {}).get(_wt_key(k))
+    return v if isinstance(v, int) and 0 <= v < k and (k != K or v in (0, 1)) else None
 
 
-def save_wt_choice(run, wt: int) -> None:
+def save_wt_choice(run, wt: int, k: int = K) -> None:
     path = _plates_path()
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
-    d.setdefault(_run_key(run), {})["wt"] = int(wt)
+    d.setdefault(_run_key(run), {})[_wt_key(k)] = int(wt)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -110,6 +115,13 @@ def marked_bands(run) -> Dict[str, Tuple[int, ...]]:
     are the truth: such a well keeps them."""
     import std_marks
     return std_marks.bands(run, n=K)
+
+
+def marked_pattern(run) -> Tuple[Tuple[str, ...], Dict[str, Tuple[int, ...]]]:
+    """A standard of more than two alleles as the operator marked it
+    (HOM1..HOMn, HET1..HETm): (roles in scan order, {well: scans})."""
+    import std_marks
+    return std_marks.pattern_bands(run)
 
 
 def _marked_offset(C, marks) -> Optional[float]:
@@ -203,15 +215,16 @@ def _height(f, x) -> float:
     return float(max(f[lo:hi].max(), 0.0)) if hi > lo else 0.0
 
 
-def _candidates(c, off) -> Dict[int, float]:
+def _candidates(c, off, sample=True) -> Dict[int, float]:
     """Standard peaks that may be product bands, with a strength: the
     standard's sharp peak (scaled to the well's sharpest) plus the sample on
-    it; a sharp sample peak on a broad standard lump counts too."""
+    it; a sharp sample peak on a broad standard lump counts too.  *sample*
+    False: the standard alone."""
     s, f = c["s"], c["f"]
     smax = max([s[x] for x in c["sharp"]] + [1.0])
     fmax = max([f[x] for x in c["smp"]] + [1.0])
     cand = {x: s[x] / smax for x in c["sharp"]}
-    for x in c["smp"]:
+    for x in (c["smp"] if sample else []):
         xs = x - off                                    # where its standard would be
         near = [y for y in cand if abs(y - xs) <= CO]
         if near:
@@ -228,9 +241,10 @@ def _std_profile(c, q) -> np.ndarray:
     return v - v.mean()
 
 
-def _best_quad(c, cand, off, gaps, prof, tol=None):
+def _best_quad(c, cand, off, gaps, prof, tol=None, mass=True):
     """*tol*: per gap, the allowed factor off the plate's gap after one
-    common stretch (default GAP_TOL for every gap)."""
+    common stretch (default GAP_TOL for every gap).  *mass* False: no mass
+    action check (four bands of a larger standard)."""
     tol = np.full(K - 1, GAP_TOL) if tol is None else np.asarray(tol, float)
     best = None
     f = c["f"]
@@ -246,7 +260,7 @@ def _best_quad(c, cand, off, gaps, prof, tol=None):
         sc = float(np.sum((np.log(g / g.sum()) - np.log(gaps / gaps.sum())) ** 2))
         sc -= W_STRONG * sum(np.log(cand[x] + 0.01) for x in q) / K
         h = [max(_height(f, x + off), c["fs"]) for x in q]
-        if max(h) > 20 * c["fs"]:
+        if mass and max(h) > 20 * c["fs"]:
             sc += W_MASS * abs(np.log(h[2] * h[3] / (h[0] * h[1])))
         if prof is not None:
             sc += W_STD * float(np.sum((_std_profile(c, q) - prof) ** 2))
@@ -296,6 +310,126 @@ def fit_quads(C, off, marks=None):
     return Q, gaps, prof
 
 
+SNAP_REL = 0.45          # a weak band is looked for this share of its nearest gap around its guess
+SNAP_MIN = 4             # ... and at least this many scans
+
+
+def fit_multi(C, off, marks, roles):
+    """A standard of more than two alleles (roles from the operator's
+    marks): each well's bands.  The standard's four tallest bands (by the
+    marks' height pattern) are fitted as the four of an ordinary standard;
+    the weaker ones -- a minor allele's homoduplex, heteroduplexes of
+    unequal partners -- are put where the marks place them against the
+    four, and snapped to the nearest standard peak.  Marked wells keep
+    their marks.  Returns (Q, gaps of the four, profile of the four) or
+    Nones."""
+    import std_marks
+    k = len(roles)
+    marks = {w: tuple(q) for w, q in marks.items() if w in C and len(q) == k}
+    if not marks:
+        return None, None, None
+    prof_all = np.median([_std_profile(C[w], q) for w, q in marks.items()], 0)
+    strong = sorted(int(i) for i in np.argsort(-prof_all)[:K])
+    weak = [i for i in range(k) if i not in strong]
+    sm = {w: tuple(q[i] for i in strong) for w, q in marks.items()}
+    gaps = np.median([np.diff(q) for q in sm.values()], 0).astype(float)
+    tol = std_marks.tolerance(sm, gaps, GAP_TOL)
+    ref = np.median([q for q in sm.values()], 0).astype(float)
+    wu = {i: float(np.median([G.Mapping(np.array(sm[w], float), ref)([marks[w][i]])[0] for w in marks]))
+          for i in weak}
+    prof = np.median([_std_profile(C[w], q) for w, q in sm.items()], 0)
+    tm = {**dict(zip(strong, ref)), **wu}             # every band on the template
+    Q = {}
+    for _ in range(ITER):
+        Q = dict(marks)
+        for w, c in C.items():
+            if w in marks:
+                continue
+            # the standard alone places the four: the sample's own
+            # variants sit on the weak bands as strongly as on these
+            cand = _candidates(c, off, sample=False)
+            if len(cand) < K:
+                continue
+            q4 = _best_quad(c, cand, off, gaps, prof, tol, mass=False)
+            if q4 is None:
+                continue
+            full = dict(zip(strong, (float(x) for x in q4)))
+            guess = {}
+            # the weak bands one by one, nearest the placed ones first, each
+            # guessed from all bands placed so far (each gap stretches on its own)
+            for i in sorted(weak, key=lambda i: min(abs(tm[i] - tm[j]) for j in strong)):
+                js = sorted(full)
+                m = G.Mapping(np.array([full[j] for j in js]), np.array([tm[j] for j in js]))
+                x0 = float(m.inverse([tm[i]])[0])
+                guess[i] = x0
+                scale = float(m.inverse([tm[i] + 1.0])[0]) - x0
+                gap_u = min(abs(tm[i] - tm[j]) for j in range(k) if j != i)
+                r = max(SNAP_MIN, SNAP_REL * gap_u * abs(scale))
+                near = [y for y in c["std"] if abs(y - x0) <= r]
+                full[i] = float(max(near, key=lambda y: c["s"][y])) if near else x0
+            q = tuple(int(round(full[i])) for i in range(k))
+            if not all(b > a for a, b in zip(q, q[1:])):      # a snap crossed a band: the guesses
+                full.update(guess)
+                q = tuple(int(round(full[i])) for i in range(k))
+            if all(b > a for a, b in zip(q, q[1:])):
+                Q[w] = q
+        if len(Q) < 3:
+            return None, None, None
+        g4 = [np.diff([q[i] for i in strong]) for q in Q.values()]
+        gaps = np.median(g4, 0).astype(float)
+        prof = np.median([_std_profile(C[w], tuple(q[i] for i in strong)) for w, q in Q.items()], 0)
+    return Q, gaps, prof
+
+
+def _assign_hets(H, homs, hets, std_h):
+    """{heteroduplex band: (allele band a, allele band b)}: which pair of
+    alleles each heteroduplex comes from.  A pair's heteroduplexes go with
+    the geometric mean of its homoduplexes (mass action: het ~ 2 p_a p_b,
+    homo ~ p_a^2); each band's response is taken from the standard, and the
+    assignment that best explains the plate's wells wins (at most two bands
+    a pair: its two strand combinations)."""
+    pairs = list(itertools.combinations(homs, 2))
+    if len(pairs) == 1:
+        return {j: pairs[0] for j in hets}
+    rows = [np.array(h, float) for h in H.values() if max(h) > 0]
+    best = None
+    for combo in itertools.product(range(len(pairs)), repeat=len(hets)):
+        if np.bincount(combo, minlength=len(pairs)).max() > 2:
+            continue
+        err = 0.0
+        lr = []
+        for j, pi in zip(hets, combo):
+            a, b = pairs[pi]
+            r = std_h[j] / max(2 * np.sqrt(std_h[a] * std_h[b]), 1e-9)
+            lr.append(np.log(max(r, 1e-9)))
+            for h in rows:
+                fl = 0.02 * h.max()
+                pred = r * 2 * np.sqrt(h[a] * h[b])
+                err += float(np.log((h[j] + fl) / (pred + fl)) ** 2)
+        err /= max(len(rows), 1)
+        err += 0.1 * float(np.var(lr))           # the standard's bands alike in response
+        if best is None or err < best[0]:
+            best = (err, combo)
+    return {j: pairs[pi] for j, pi in zip(hets, best[1])}
+
+
+def allele_fractions(pm, h) -> Dict[int, float]:
+    """{homoduplex band: allele fraction} from one well's heights on the
+    bands: an allele's homoduplex plus half of each heteroduplex it is part
+    of, over all bands.  On a standard of two alleles this is the hand
+    keys' (mutant homo + half the heteroduplexes) / all four."""
+    tot = float(sum(h))
+    if tot <= 0:
+        return {}
+    homs = getattr(pm, "homs", [0, 1])
+    pairs = getattr(pm, "pairs", None) or {2: (0, 1), 3: (0, 1)}
+    out = {a: float(h[a]) for a in homs}
+    for j, (a, b) in pairs.items():
+        out[a] += 0.5 * h[j]
+        out[b] += 0.5 * h[j]
+    return {a: v / tot for a, v in out.items()}
+
+
 def _others(c, q, off, m, bands) -> List[Dict[str, Any]]:
     """The sample's sharp peaks off the four bands, on the P1 -> P4 ruler."""
     f = c["f"]
@@ -343,12 +477,17 @@ def _species_name(r, std) -> str:
     return f"{'other' if std else 'novel'} @{r:.2f}"
 
 
-def plate_model(T, channels, wt=None, marks=None) -> Tuple[Optional[G.PlateModel], Dict[str, Any]]:
+def plate_model(T, channels, wt=None, marks=None, roles=None) -> Tuple[Optional[G.PlateModel], Dict[str, Any]]:
     """The plate's four product bands and other species, each well mapped
     on them.  *wt*: the homoduplex (0, 1) the operator set as the wild type;
     else the plate's guess.  *marks*: the operator's marked bands per well
     (marked_bands): kept as they are, and the dye offset is read against
-    them.  Returns (PlateModel, per-well data) or (None, {})."""
+    them.  *roles* ("HOM"/"HET" per band, from marked_pattern): a standard
+    of more than two alleles, as marked; *marks* are then its bands and
+    *wt* a band index.  Returns (PlateModel, per-well data) or (None, {})."""
+    roles = tuple(roles) if roles else ("HOM", "HOM", "HET", "HET")
+    multi = roles != ("HOM", "HOM", "HET", "HET")
+    k = len(roles)
     C = _traces(T, list(channels))
     marks = {w: q for w, q in (marks or {}).items() if w in C}
     off = _marked_offset(C, marks) if marks else None
@@ -358,10 +497,10 @@ def plate_model(T, channels, wt=None, marks=None) -> Tuple[Optional[G.PlateModel
     if co < MIN_COELUTE and not marks:
         return None, dict(why=f"the sample does not run on its standard ({100 * co:.0f} % of its "
                               f"strong peaks on a standard peak; good plates 47-88 %) -- a failed run?")
-    Q, gaps, prof = fit_quads(C, off, marks)
+    Q, gaps, prof = fit_multi(C, off, marks, roles) if multi else fit_quads(C, off, marks)
     if not Q:
         return None, {}
-    bands = [float(np.median([q[i] for q in Q.values()])) for i in range(K)]
+    bands = [float(np.median([q[i] for q in Q.values()])) for i in range(k)]
     maps = {w: G.Mapping(np.array(q, float), np.array(bands)) for w, q in Q.items()}
     slope = float(np.median([np.mean(np.diff(bands) / np.diff(q)) for q in Q.values()]))
     pm = G.PlateModel(is_channels=list(channels), region=(int(bands[0]), int(bands[-1])),
@@ -374,17 +513,26 @@ def plate_model(T, channels, wt=None, marks=None) -> Tuple[Optional[G.PlateModel
         c = C[w]
         H[w] = [_height(c["f"], x + off) for x in q]
         others[w] = _others(c, q, off, maps[w], bands)
-    present = np.zeros(K)
-    dom = np.zeros(K)
+    homs = [i for i, r in enumerate(roles) if r == "HOM"]
+    hets = [i for i, r in enumerate(roles) if r == "HET"]
+    present = np.zeros(k)
+    dom = np.zeros(k)
     n = 0
     for w, h in H.items():
         tot = sum(h)
         if tot < 20 * C[w]["fs"]:
             continue
         n += 1
-        for i in range(K):
+        for i in range(k):
             present[i] += h[i] / tot >= G.MIN_SHARE
-        dom[int(np.argmax(h[:2]))] += 1
+        dom[homs[int(np.argmax([h[i] for i in homs]))]] += 1
+    pm.homs = homs
+    if multi:
+        std_h = np.median([[_height(C[w]["s"], x) for x in q] for w, q in marks.items()], 0)
+        good = {w: h for w, h in H.items() if sum(h) >= 20 * C[w]["fs"]}
+        pm.pairs = _assign_hets(good, homs, hets, std_h)
+    else:
+        pm.pairs = {2: (0, 1), 3: (0, 1)}
     # the homoduplexes run first; which is the wild type depends on the base
     # change.  On every hand-scored plate (cases 170, 231 and Liver13; four
     # fragments) the wild type was S1, the first: most somatic mtDNA
@@ -392,13 +540,19 @@ def plate_model(T, channels, wt=None, marks=None) -> Tuple[Optional[G.PlateModel
     # a less stable duplex runs behind.  So S1, unless the operator says
     # otherwise.  A plate whose S1 is missing from many wells that have S2
     # is flagged: there S2 may be the wild type.
-    pm.wt_uncertain = n > 0 and present[1] - present[0] >= 0.25 * n
-    pm.wt_set = wt in (0, 1)
-    wt = wt if pm.wt_set else 0
-    for i in range(K):
-        kind = ("wt" if i == wt else "homo") if i < 2 else "hetero"
-        pm.species.append(dict(u=bands[i], band=i + 1, name=f"S{i + 1}", kind=kind,
-                               alone=0, dominant=int(dom[i]) if i < 2 else 0))
+    # On a standard of more alleles the default is the homoduplex that
+    # dominates most wells (a tumour's wild type: most samples carry little
+    # of its variants).
+    pm.wt_uncertain = not multi and n > 0 and present[1] - present[0] >= 0.25 * n
+    pm.wt_set = wt in homs
+    wt = wt if pm.wt_set else (homs[int(np.argmax([dom[i] for i in homs]))] if multi else 0)
+    pm.roles = roles if multi else None
+    pm.dominant = {i: int(dom[i]) for i in homs}
+    pm.n_scored = n
+    for i in range(k):
+        kind = ("wt" if i == wt else "homo") if i in homs else "hetero"
+        pm.species.append(dict(u=bands[i], band=i + 1, name=_band_name(pm, i) if multi else f"S{i + 1}", kind=kind,
+                               alone=0, dominant=int(dom[i]) if i in homs else 0))
     pm.wt = wt
     pool = _pool(others)
     for sp in pool:
@@ -406,24 +560,53 @@ def plate_model(T, channels, wt=None, marks=None) -> Tuple[Optional[G.PlateModel
         pm.species.append(dict(u=u, band=None, name=_species_name(sp["r"], sp["std"]),
                                kind="other" if sp["std"] else "novel", r=sp["r"], std=sp["std"],
                                wells=sp["wells"]))
-    pm.notes.append(f"pattern mode: standard from a mutant sample; four product bands, "
-                    f"gaps {', '.join(f'{g:.0f}' for g in gaps)} scans; dye offset {off:+.0f} scans")
-    if marks:
+    if multi:
+        pm.notes.append(
+            f"pattern mode: standard of {len(homs)} alleles, as you marked it; {k} bands "
+            f"({len(homs)} homoduplexes, {len(hets)} heteroduplexes: "
+            + ", ".join(f"{_band_name(pm, j)} of {_band_name(pm, a)}×{_band_name(pm, b)}"
+                        for j, (a, b) in sorted(pm.pairs.items()))
+            + f"); dye offset {off:+.0f} scans")
+    else:
+        pm.notes.append(f"pattern mode: standard from a mutant sample; four product bands, "
+                        f"gaps {', '.join(f'{g:.0f}' for g in gaps)} scans; dye offset {off:+.0f} scans")
+    if marks and not multi:
         pm.notes.append(f"standard bands as you marked them in {len(marks)} wells "
                         f"({', '.join(sorted(marks))}); the other wells fitted to their pattern")
+    if multi:
+        pm.notes.append(f"standard bands as you marked them in {len(marks)} wells "
+                        f"({', '.join(sorted(marks))}); the other wells fitted to them")
     pm._pattern = dict(C=C, Q=Q, H=H, others=others, off=off)
     return pm, pm._pattern
 
 
 def set_wt(T, pm, wt: int) -> Dict[str, Dict[str, Any]]:
-    """Make homoduplex *wt* (0: S1, 1: S2) the wild type; the wells again."""
+    """Make homoduplex *wt* (0: S1, 1: S2, ...) the wild type; the wells again."""
     pm.wt, pm.wt_set = int(wt), True
-    for i in (0, 1):
+    for i in getattr(pm, "homs", [0, 1]):
         pm.species[i]["kind"] = "wt" if i == wt else "homo"
     return well_results(T, pm, pm._pattern)
 
 
+def _band_name(pm, i) -> str:
+    """HOM1, HOM2, ... and HET1, ... in elution order (a standard of more
+    alleles is named by its bands, not by which one is the wild type)."""
+    roles = pm.roles
+    return f"{roles[i]}{sum(r == roles[i] for r in roles[:i + 1])}"
+
+
+def ref_name(pm) -> str:
+    return _band_name(pm, pm.wt) if getattr(pm, "roles", None) else f"S{pm.wt + 1}"
+
+
 def wt_note(pm) -> str:
+    if getattr(pm, "roles", None):
+        d = getattr(pm, "dominant", {})
+        common = ", ".join(f"{_band_name(pm, i)} in {d[i]}" for i in sorted(d, key=lambda i: -d[i]) if d[i])
+        how = "set by you" if getattr(pm, "wt_set", False) else "the most common"
+        return (f"Reference homoduplex: {ref_name(pm)} ({how}; the biggest homoduplex in "
+                f"{common} of {getattr(pm, 'n_scored', 0)} wells).  The mutant fraction is "
+                f"everything but it: a well whose biggest peak is another homoduplex scores high.")
     if getattr(pm, "wt_set", False):
         return f"Wild type: S{pm.wt + 1} (set by you)"
     if getattr(pm, "wt_uncertain", False):
@@ -438,7 +621,7 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
     tots = [sum(h) for h in H.values()]
     plate_total = float(np.median(tots)) if tots else 0.0
     wt = pm.wt
-    mut = 1 - wt
+    nb = len(pm.bands)
     ext = [sp for sp in pm.species if sp["band"] is None]
     chs = "+".join(f"Ch{c}" for c in pm.is_channels)
     out = {}
@@ -452,7 +635,7 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
         call, frac = "no call", None
         oth = []
         if w not in Q:
-            warnings.append("the standard's four product bands were not found in this well")
+            warnings.append(f"the standard's {'four' if nb == K else nb} product bands were not found in this well")
         else:
             q = Q[w]
             h = H[w]
@@ -472,7 +655,19 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
                                       role=G.species_label(sp), species=i, kind=sp["kind"],
                                       novel=False, color=G.KIND_COLOR.get(sp["kind"]),
                                       saturated=bool(T[w]["A"][xa, E.SIG] >= CLIP)))
-                frac = (h[mut] + 0.5 * (h[2] + h[3])) / tot4
+                fr = allele_fractions(pm, h)
+                frac = 1.0 - fr[wt]
+                if len(fr) > 2:
+                    # a variant counts only with a heteroduplex of its own
+                    # in the well (no mutant without a heteroduplex): a
+                    # standard of more bands puts some background on each
+                    conf = {a for a in fr if a != wt and any(
+                        h[j] / tot4 >= G.MIN_SHARE for j, ab in pm.pairs.items() if a in ab)}
+                    frac = float(sum(fr[a] for a in conf))
+                    notes.append("Alleles: " + ", ".join(
+                        f"{_band_name(pm, a)} {100 * v:.1f} %" + (" (reference)" if a == wt else
+                                                      "" if a in conf else " (no heteroduplex: not counted)")
+                        for a, v in sorted(fr.items())))
                 for o in others.get(w, []):
                     j = None
                     if ext:
@@ -512,7 +707,7 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
         main = int(np.clip(main, 0, len(f) - 1))
         ticks, shift = (G._ruler_ticks(pm, m) if m is not None else ([], 0.0))
         H_ = max([p["height"] for p in peaks] + [float(f[main]), 1.0])
-        T[w]["_g2"] = dict(ok=w in Q, x=[int(x + off) for x in Q[w]] if w in Q else [None] * K)
+        T[w]["_g2"] = dict(ok=w in Q, x=[int(x + off) for x in Q[w]] if w in Q else [None] * nb)
         tr = dict(ys=f, H=float(H_), std=c["s"], std_shift=shift, ticks=ticks, map=m, band=None,
                   dye_shift=pm.dye_shift)
         out[w] = dict(engine=G.ENGINE_VERSION, model=G.ENGINE_VERSION + " pattern",

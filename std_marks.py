@@ -44,6 +44,8 @@ def bands_of(entry) -> Optional[Tuple[int, ...]]:
     if not isinstance(entry, dict):
         return None
     by = {_norm(name): x for x, name in mark_library._as_pairs(entry.get("std"))}
+    if any(_role(k)[1] > 2 for k in by if _role(k)):
+        return None                          # a standard of more alleles: pattern_bands
     for labels in (BAND_LABELS, MERGED_LABELS):
         if all(k in by for k in labels):
             q = tuple(int(by[k]) for k in labels)
@@ -238,3 +240,33 @@ def ruler_bands(run) -> Dict[str, Tuple[int, ...]]:
     counts = [len(q) for q in out.values()]
     k = max(set(counts), key=counts.count)
     return {w: q for w, q in out.items() if len(q) == k}
+
+
+
+def _role(name) -> Optional[Tuple[str, int]]:
+    """("HOM", 3) for HOM3 / HOMO3, ("HET", 1) for HET1 / HETERO1; else None."""
+    import re
+    m = re.fullmatch(r"(HOM|HET)(?:O|ERO)?(\d+)", _norm(name))
+    return (m.group(1), int(m.group(2))) if m else None
+
+
+def pattern_bands(run) -> Tuple[Tuple[str, ...], Dict[str, Tuple[int, ...]]]:
+    """A standard of more than two alleles, as marked (HOM1..HOMn, HET1..HETm,
+    some of them three or more): (roles in scan order, {well: scans}), the
+    wells whose roles are the run's most common set.  ((), {}) when no well
+    is marked so."""
+    out = {}
+    for w, pairs in all_marks(run).items():
+        rs = [(x, _role(n)) for x, n in pairs]
+        rs = [(x, r) for x, r in rs if r]
+        if len(rs) < 5 or not any(r[1] > 2 for _, r in rs):
+            continue
+        xs = [x for x, _ in rs]
+        if len(set(xs)) != len(xs):
+            continue
+        out[w] = (tuple(r[0] for _, r in rs), tuple(int(x) for x in xs))
+    if not out:
+        return (), {}
+    sigs = [r for r, _ in out.values()]
+    roles = max(set(sigs), key=sigs.count)
+    return roles, {w: q for w, (r, q) in out.items() if r == roles}
