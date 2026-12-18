@@ -283,3 +283,21 @@ def test_mass_action_fraction_needs_no_variant_homoduplex():
     r = 56905.0 / (2 * 2315.0)
     assert G.mass_action_fraction(peaks) == pytest.approx(r / (1 + r))     # 92 %
     assert G.mass_action_fraction(peaks[:1]) is None
+
+
+def test_add_or_edit_peaks_starts_from_the_peaks_as_they_stand():
+    import types
+    import ctce_review
+    engine = [dict(scan=100, species=1, kind="wt"), dict(scan=180, species=3, kind="hetero"),
+              dict(scan=150, species=-1, kind="novel", variant="homo", variant_said=False),
+              dict(scan=210, species=-1, kind="novel", variant="hetero", variant_said=True),
+              dict(scan=240, species=-1, kind="novel", variant="hetero", vid=4),
+              dict(scan=300, species=-1, kind="other", artefact="spike")]
+    view = types.SimpleNamespace(gen2=True, well="B06", result=lambda: {"peaks": engine})
+    view.review_of = lambda w: None
+    scans, fixed = ctce_review.ReviewWindow._current_peaks(view)
+    assert scans == [100, 180, 150, 210, 240]                    # not the artefact
+    assert fixed == {100: 1, 180: 3, 210: -3, 240: "V4:hetero"}  # names kept; 150 left to the engine
+    saved = dict(verdict="wrong", peaks=[dict(scan=120), dict(scan=260)], fixed_roles=[[260, -2]])
+    view.review_of = lambda w: saved                             # corrected before: from those
+    assert ctce_review.ReviewWindow._current_peaks(view) == ([120, 260], {260: -2})

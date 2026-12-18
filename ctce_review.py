@@ -187,6 +187,7 @@ class ReviewWindow(tk.Toplevel):
         self.btn_correct = ttk.Frame(bar)
         for frame, spec in ((self.btn_review, [("✓  Correct   ⏎", lambda: self.verdict("correct")),
                                                ("✗  Wrong   W", self.start_correcting),
+                                               ("＋  Add / edit peaks   A", lambda: self.start_correcting(keep=True)),
                                                ("No product / bad PCR   B", lambda: self.verdict("bad_pcr")),
                                                ("?  Can't tell   U", lambda: self.verdict("unsure")),
                                                ("◀  Previous", lambda: self.step(-1)),
@@ -702,15 +703,50 @@ class ReviewWindow(tk.Toplevel):
             return
         self.show(wells[max(0, min(len(wells) - 1, i + d))])
 
-    def start_correcting(self):
+    def _current_peaks(self):
+        """(scans, fixed roles) of the well's peaks as they stand: the
+        operator's corrected peaks if the well was corrected, else the
+        engine's -- for Add / edit peaks, which starts from them."""
+        rec = self.review_of(self.well) or {}
+        if rec.get("verdict") == "wrong" and rec.get("peaks"):
+            peaks = rec["peaks"]
+            fixed = {int(k): v for k, v in (rec.get("fixed_roles") or [])}
+        else:
+            peaks = [p for p in self.result().get("peaks", []) if not p.get("artefact")]
+            fixed = {}
+        scans = []
+        for p in peaks:
+            x = int(p["scan"])
+            if x in scans:
+                continue
+            scans.append(x)
+            if not self.gen2 or x in fixed:
+                continue
+            if p.get("vid") is not None:                       # a listed variant
+                fixed[x] = f"V{p['vid']}:{p.get('variant', 'homo')}"
+            elif p.get("variant_said") and p.get("variant"):
+                fixed[x] = -2 if p["variant"] == "homo" else -3
+            elif isinstance(p.get("species"), int) and p["species"] >= 0:
+                fixed[x] = p["species"]
+        return scans, {k: v for k, v in fixed.items() if k in scans}
+
+    def start_correcting(self, keep=False):
+        """Correct the well's peaks: from none (Wrong), or, with *keep*,
+        from its peaks as they stand (Add / edit peaks): add the ones
+        missing, right-click to rename or remove, and Done saves them."""
         if self.correcting or self.run is None:
             return
         self.correcting = True
         self.clicks, self.fixed, self._named = [], {}, None
+        if keep:
+            self.clicks, self.fixed = self._current_peaks()
         self.btn_review.pack_forget()
         self.btn_correct.pack(side=tk.LEFT)
-        self.mode_lbl.config(text="Click the correct peaks (wild type and any others) on either "
-                                  "panel — Enter when done, ⌫ undo, right-click a peak to name or remove it, Esc cancels.")
+        self.mode_lbl.config(text=(
+            "The well's peaks are in: click to add one (or drag across it), right-click a peak to "
+            "rename or remove it — Enter when done, ⌫ undo, Esc cancels.") if keep else (
+            "Click the correct peaks (wild type and any others) on either "
+            "panel — Enter when done, ⌫ undo, right-click a peak to name or remove it, Esc cancels."))
         self._draw_trace()
         self._write_info()
 
@@ -982,6 +1018,8 @@ class ReviewWindow(tk.Toplevel):
             self.verdict("correct")
         elif k in ("w", "W"):
             self.start_correcting()
+        elif k in ("a", "A"):
+            self.start_correcting(keep=True)
         elif k in ("b", "B"):
             self.verdict("bad_pcr")
         elif k in ("u", "U"):
