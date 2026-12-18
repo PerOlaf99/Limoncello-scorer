@@ -311,6 +311,7 @@ def fit_quads(C, off, marks=None):
 
 
 SNAP_REL = 0.45          # a weak band is looked for this share of its nearest gap around its guess
+HOM_COUNTS = 0.25        # a homoduplex this share of a well counts without a heteroduplex
 SNAP_MIN = 4             # ... and at least this many scans
 
 
@@ -490,6 +491,9 @@ def plate_model(T, channels, wt=None, marks=None, roles=None) -> Tuple[Optional[
     k = len(roles)
     C = _traces(T, list(channels))
     marks = {w: q for w, q in (marks or {}).items() if w in C}
+    import std_marks
+    odd = std_marks.outliers(marks)
+    marks = {w: q for w, q in marks.items() if w not in odd}
     off = _marked_offset(C, marks) if marks else None
     if off is None:
         off = _dye_offset(C)
@@ -576,6 +580,10 @@ def plate_model(T, channels, wt=None, marks=None, roles=None) -> Tuple[Optional[
     if multi:
         pm.notes.append(f"standard bands as you marked them in {len(marks)} wells "
                         f"({', '.join(sorted(marks))}); the other wells fitted to them")
+    if odd:
+        pm.notes[-1] += "; left out: " + "; ".join(
+            f"your standard marks in {w} ({why}: a peak named wrongly, or another band set?)"
+            for w, why in sorted(odd.items()))
     pm._pattern = dict(C=C, Q=Q, H=H, others=others, off=off)
     return pm, pm._pattern
 
@@ -602,11 +610,11 @@ def ref_name(pm) -> str:
 def wt_note(pm) -> str:
     if getattr(pm, "roles", None):
         d = getattr(pm, "dominant", {})
-        common = ", ".join(f"{_band_name(pm, i)} in {d[i]}" for i in sorted(d, key=lambda i: -d[i]) if d[i])
-        how = "set by you" if getattr(pm, "wt_set", False) else "the most common"
-        return (f"Reference homoduplex: {ref_name(pm)} ({how}; the biggest homoduplex in "
-                f"{common} of {getattr(pm, 'n_scored', 0)} wells).  The mutant fraction is "
-                f"everything but it: a well whose biggest peak is another homoduplex scores high.")
+        led = ", ".join(f"{_band_name(pm, i)} {d[i]}" for i in sorted(d, key=lambda i: -d[i]) if d[i])
+        how = "set by you" if getattr(pm, "wt_set", False) else "the most common on this plate"
+        return (f"Reference homoduplex: {ref_name(pm)} ({how}).  Wells led by each homoduplex: "
+                f"{led} of {getattr(pm, 'n_scored', 0)}.  Each well's mutant fraction is everything "
+                f"but the reference, 0-100 %: a spot whose biggest peak is another homoduplex scores high.")
     if getattr(pm, "wt_set", False):
         return f"Wild type: S{pm.wt + 1} (set by you)"
     if getattr(pm, "wt_uncertain", False):
@@ -658,11 +666,13 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
                 fr = allele_fractions(pm, h)
                 frac = 1.0 - fr[wt]
                 if len(fr) > 2:
-                    # a variant counts only with a heteroduplex of its own
-                    # in the well (no mutant without a heteroduplex): a
-                    # standard of more bands puts some background on each
-                    conf = {a for a in fr if a != wt and any(
-                        h[j] / tot4 >= G.MIN_SHARE for j, ab in pm.pairs.items() if a in ab)}
+                    # a variant counts with a heteroduplex of its own in the
+                    # well (a standard of more bands puts some background on
+                    # each), or when its homoduplex is a good share of the
+                    # well: mtDNA homoplasmy (100 % mutant) has no
+                    # heteroduplex at all
+                    conf = {a for a in fr if a != wt and (h[a] / tot4 >= HOM_COUNTS or any(
+                        h[j] / tot4 >= G.MIN_SHARE for j, ab in pm.pairs.items() if a in ab))}
                     frac = float(sum(fr[a] for a in conf))
                     notes.append("Alleles: " + ", ".join(
                         f"{_band_name(pm, a)} {100 * v:.1f} %" + (" (reference)" if a == wt else

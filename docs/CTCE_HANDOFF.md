@@ -55,7 +55,8 @@ needs the OY disk 78B0C7DE1FA7081C).
    (`_candidates(sample=False)`, `_best_quad(mass=False)`), places the weak
    bands one by one (`SNAP_REL` 0.45 of the nearest gap), assigns
    heteroduplexes to allele pairs by mass action (`_assign_hets`), and
-   counts an allele only with a heteroduplex of its own. No wild type is
+   counts an allele with a heteroduplex of its own, or a homoduplex >= 25 %
+   of the well (homoplasmy has no heteroduplex). No wild type is
    assumed: bands are named HOM1.., HET1.. by elution and the reference is
    the homoduplex biggest in most wells (Per, 2026-12-18). Reference choice
    kept per band count (`wt7`). 4-band plates identical (8 marked runs).
@@ -63,6 +64,17 @@ needs the OY disk 78B0C7DE1FA7081C).
    four + two tail peaks): 79 WT, 7 mutant, 9 no product, 1 no call; same
    main four as the 4-band fit except C12, H12. Needs Per's real 7-peak
    marks; the role dialog not yet clicked through on screen.
+   Review: drag marks a span's top (`_plot_release`); clicked novel/other
+   peaks count as mutant (`variant` homo ahead of the first het band, else
+   hetero behind the standard's last homoduplex; right-click -2/-3 to say);
+   `mass_action_fraction` (hets / 2 x reference homo) gives MIT149 B06 92 %
+   (Per: 80-90 %; his peak-table areas also 92 %). `std_marks.outliers`
+   leaves out a marked well off the others' spacing (B06's 4-peak marks name
+   2859 HET1; it is HOM3). Menu: Mark peaks as standard, with roles (H/X). B06's automatic call is still "no product":
+   its product is off the four bands, and the floor counts only those.
+   tests/test_view_controls.py::test_more_selected_than_graphs_is_said_not_hidden
+   started failing 2026-12-18 afternoon with sequence_analyzer.py unchanged
+   (list box keeps 2 of 4 selected under xvfb); not investigated further.
 3. Two engines overlap for CTCE plates: the SNP engine (nuclear SNPs) and the
    CTCE review's pattern mode (mtDNA, mutant fraction). Nothing stops running
    the wrong one; consider a hint in the plate note.

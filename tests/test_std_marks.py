@@ -57,3 +57,22 @@ def test_ladder_bands_read_lengths(tmp_path, monkeypatch):
         "A03": {"std": [[1500, "100"]], "std_col": 0}})
     w, col = std_marks.ladder_bands("L1")
     assert w == {"A01": [(1500, 100.0), (1800, 150.0), (2100, 200.0)]} and col == 0
+
+
+def test_a_marked_well_off_the_others_is_left_out():
+    """MIT149 B06: four peaks of a three-allele standard named as a two-allele
+    one (2859 marked HET1) -- its spacing is far off the other marked wells'."""
+    marks = {"A01": (2726, 2778, 2952, 3053), "A06": (2799, 2859, 3043, 3139),
+             "A11": (2588, 2631, 2770, 2872), "A12": (2600, 2660, 2800, 2905),
+             "B06": (2699, 2782, 2859, 3049)}
+    odd = std_marks.outliers(marks)
+    assert list(odd) == ["B06"] and "gap 2" in odd["B06"]
+    assert std_marks.outliers({k: marks[k] for k in ("A01", "B06")}) == {}     # too few to judge
+
+
+def test_three_alleles_marked_on_four_peaks(tmp_path, monkeypatch):
+    import mark_library
+    monkeypatch.setattr(mark_library, "LIBRARY_DIR", tmp_path)
+    mark_library.save_run("R", {"B06": {"std": [[2699, "HOM1"], [2782, "HOM2"], [2859, "HOM3"], [3049, "HET1"]]}})
+    assert std_marks.pattern_bands("R") == (("HOM", "HOM", "HOM", "HET"), {"B06": (2699, 2782, 2859, 3049)})
+    assert std_marks.bands("R") == {}

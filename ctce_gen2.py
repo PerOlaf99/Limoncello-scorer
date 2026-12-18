@@ -876,16 +876,50 @@ def _color(sp) -> str:
     return KIND_COLOR["novel"] if sp["band"] is None else KIND_COLOR.get(sp.get("kind"), "#5b616b")
 
 
+def _weight(p) -> Optional[float]:
+    if p.get("kind") in KIND_WEIGHT:
+        return KIND_WEIGHT[p["kind"]]
+    if p.get("variant") in ("homo", "hetero"):      # another variant's duplex
+        return 1.0 if p["variant"] == "homo" else 0.5
+    return None
+
+
 def mutant_fraction(peaks) -> Optional[float]:
-    """The main variant's fraction, (mutant homoduplexes + half the
-    heteroduplexes) / its duplexes, from named peaks' areas (heights in
-    pattern mode, where a peak's "area" holds its height).  Peaks of other
-    variants (novel, other) are reported apart, not counted here."""
-    main = [p for p in peaks if p.get("kind") in KIND_WEIGHT]
-    tot = sum(float(p.get("area") or 0) for p in main)
+    """The mutant fraction, (mutant homoduplexes + half the heteroduplexes)
+    / all duplexes, from named peaks' areas (heights in pattern mode, where
+    a peak's "area" holds its height).  Peaks of another variant (novel, or
+    other) count as mutant too: as a homoduplex or a heteroduplex by where
+    they run (``variant``, see peaks_from_scans), or as the operator named
+    them -- a spot dominated by a variant the standard lacks scores high."""
+    main = [(p, _weight(p)) for p in peaks]
+    main = [(p, w) for p, w in main if w is not None]
+    tot = sum(float(p.get("area") or 0) for p, _ in main)
     if tot <= 0:
         return None
-    return sum(KIND_WEIGHT[p["kind"]] * float(p.get("area") or 0) for p in main) / tot
+    return sum(w * float(p.get("area") or 0) for p, w in main) / tot
+
+
+def mass_action_fraction(peaks) -> Optional[float]:
+    """The mutant fraction from the reference homoduplex and the
+    heteroduplexes only: hets ~ 2 p_mut p_ref, reference homo ~ p_ref^2, so
+    p_mut / p_ref = hets / (2 x reference homo).  For a spot whose variant's
+    own homoduplex is not seen or not known (a variant the standard lacks:
+    MIT149 B06).  None without both."""
+    ref = sum(float(p.get("area") or 0) for p in peaks if p.get("kind") == "wt")
+    het = sum(float(p.get("area") or 0) for p in peaks
+              if p.get("kind") == "hetero" or p.get("variant") == "hetero")
+    if ref <= 0 or het <= 0:
+        return None
+    r = het / (2 * ref)
+    return r / (1 + r)
+
+
+def _last_hom(pm) -> Optional[float]:
+    """Template position of the standard's last homoduplex: another
+    variant's peak behind it is taken for a heteroduplex (homoduplexes run
+    first; a new variant's homoduplex may be too small to see)."""
+    us = [sp["u"] for sp in pm.species if sp.get("kind") in ("wt", "homo") and sp.get("band")]
+    return max(us) if us else None
 
 
 def _ruler_ticks(pm, m) -> Tuple[List[Dict[str, Any]], float]:
@@ -1075,7 +1109,11 @@ def peaks_from_scans(pm, tr, scans, fixed=None) -> List[Dict[str, Any]]:
     """Name and measure the peaks an operator clicked.  A click is named by
     the species the well's ruler puts closest (within COELUTE + 2 template
     scans), else as a novel peak by its position between the bands --
-    never by height.  *fixed*: {scan: species index, or -1 for novel}."""
+    never by height.  *fixed*: {scan: species index, -1 for novel, -2 / -3
+    for another variant's homoduplex / heteroduplex}.  A peak of another
+    variant (novel or other) gets ``variant``: "homo" when it runs with or
+    ahead of the standard's last homoduplex (homoduplexes run first), else
+    "hetero" -- unless the operator said which."""
     f, m = tr["ys"], tr.get("map")
     xs = sorted({snap(f, s) for s in scans})
     fx = {snap(f, k): v for k, v in (fixed or {}).items()}
@@ -1084,9 +1122,13 @@ def peaks_from_scans(pm, tr, scans, fixed=None) -> List[Dict[str, Any]]:
     else:
         areas = block_areas(f, list(xs))
     out = []
+    hom1 = _last_hom(pm)
     for x, a in zip(xs, areas):
         u = float(m([x])[0]) - pm.dye_shift if m is not None else None
         k = fx.get(x)
+        said = {-2: "homo", -3: "hetero"}.get(k)
+        if said:
+            k = -1
         if k is None and u is not None:
             d = [abs(u - sp["u"]) for sp in pm.species]
             if d and min(d) <= COELUTE + 2:
@@ -1098,6 +1140,11 @@ def peaks_from_scans(pm, tr, scans, fixed=None) -> List[Dict[str, Any]]:
         else:
             k, kind, novel, col = -1, "novel", True, KIND_COLOR["novel"]
             role = "novel " + (_between(u, pm.bands) if u is not None else f"@{x}")
-        out.append(dict(scan=int(x), height=float(f[x]), net_height=float(f[x]), area=float(a),
-                        role=role, species=k, kind=kind, novel=novel, color=col))
+        q = dict(scan=int(x), height=float(f[x]), net_height=float(f[x]), area=float(a),
+                 role=role, species=k, kind=kind, novel=novel, color=col)
+        if kind in ("novel", "other"):
+            q["variant"] = said or ("hetero" if hom1 is not None and u is not None and u > hom1 + COELUTE
+                                    else "homo")
+            q["variant_said"] = bool(said)
+        out.append(q)
     return out

@@ -259,7 +259,7 @@ def pattern_bands(run) -> Tuple[Tuple[str, ...], Dict[str, Tuple[int, ...]]]:
     for w, pairs in all_marks(run).items():
         rs = [(x, _role(n)) for x, n in pairs]
         rs = [(x, r) for x, r in rs if r]
-        if len(rs) < 5 or not any(r[1] > 2 for _, r in rs):
+        if len(rs) < 4 or not any(r[1] > 2 for _, r in rs):
             continue
         xs = [x for x, _ in rs]
         if len(set(xs)) != len(xs):
@@ -270,3 +270,30 @@ def pattern_bands(run) -> Tuple[Tuple[str, ...], Dict[str, Tuple[int, ...]]]:
     sigs = [r for r, _ in out.values()]
     roles = max(set(sigs), key=sigs.count)
     return roles, {w: q for w, (r, q) in out.items() if r == roles}
+
+
+OUTLIER = 2.0            # a marked well's gap this factor off the others' (after one stretch)
+
+
+def outliers(marks: Dict[str, Sequence[int]], factor: float = OUTLIER) -> Dict[str, str]:
+    """{well: why} marked wells whose spacing does not match the other
+    marked wells' (a gap *factor* times off theirs, after one common
+    stretch): marks of another band set, or a peak named wrongly.  Left out
+    by the engines, so one well cannot widen the whole plate's tolerance.
+    Needs three marked wells."""
+    if len(marks) < 3:
+        return {}
+    out = {}
+    for w, q in marks.items():
+        rest = [np.diff(v).astype(float) for k, v in marks.items() if k != w]
+        ref = np.median(rest, 0)
+        g = np.diff(q).astype(float)
+        if np.any(g <= 0):
+            out[w] = "bands out of order"
+            continue
+        r = np.abs(np.log(g / (g.sum() / ref.sum() * ref)))
+        if r.max() > np.log(factor):
+            i = int(np.argmax(r))
+            out[w] = (f"gap {i + 1} is {g[i]:.0f} scans where the other marked wells have "
+                      f"{g.sum() / ref.sum() * ref[i]:.0f}")
+    return out

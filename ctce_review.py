@@ -246,6 +246,7 @@ class ReviewWindow(tk.Toplevel):
         self.canvas = FigureCanvasTkAgg(self.fig, master=right)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         self.canvas.mpl_connect("button_press_event", self._plot_click)
+        self.canvas.mpl_connect("button_release_event", self._plot_release)
         self.canvas.mpl_connect("scroll_event", self._scroll)
         view = ttk.Frame(right)
         view.pack(fill=tk.X)
@@ -608,6 +609,17 @@ class ReviewWindow(tk.Toplevel):
         if whose == "you" and peaks:
             fr, tot = self._fractions(peaks)
             T.insert(tk.END, f"Mutant fraction from your peaks: {self._fr_text(fr, tot)}\n", "you")
+            oth = [q for q in peaks if q.get("variant")]
+            if self.gen2 and oth:
+                T.insert(tk.END, "  counted as another variant's " + ", ".join(
+                    f"{'homoduplex' if q['variant'] == 'homo' else 'heteroduplex'} (scan {q['scan']}"
+                    f"{', as you named it' if q.get('variant_said') else ''})" for q in oth)
+                    + "; right-click a peak to change\n", "note")
+                ma = G.mass_action_fraction(peaks)
+                if ma is not None:
+                    T.insert(tk.END, f"Mutant fraction by mass action: {100 * ma:.1f} % (from the "
+                                     "reference homoduplex and the heteroduplexes only: for a variant "
+                                     "whose own homoduplex is not seen)\n", "you")
             if not self.gen2:
                 for w in D.checks(peaks, D.fit(peaks)):
                     T.insert(tk.END, f"⚠ {w}\n", "warn")
@@ -722,10 +734,30 @@ class ReviewWindow(tk.Toplevel):
                 g = getattr(ev, "guiEvent", None)
                 self._role_menu(self.clicks[k], g)
             return
-        if ev.button == 1:
-            s = G.snap(t["ys"], int(round(ev.xdata))) if self.gen2 else E.snap(t, int(round(ev.xdata)))
-            if s not in self.clicks:
-                self.clicks.append(s)
+        if ev.button == 1:                # a click, or the start of a drag: see _plot_release
+            self._press = (ev.inaxes, float(ev.xdata))
+
+    DRAG_MIN = 4                          # scans: a press moved this far is a drag
+
+    def _plot_release(self, ev):
+        """Left button up: a click marks the peak at the pointer (its apex
+        nearby); a drag across a span marks the tallest point in the span --
+        for a peak that a click would snap away from."""
+        press, self._press = getattr(self, "_press", None), None
+        if press is None or not self.correcting or ev.button != 1:
+            return
+        ax, x0 = press
+        x1 = float(ev.xdata) if ev.inaxes is ax and ev.xdata is not None else x0
+        t = self.result()["_trace"]
+        ys = t["ys"]
+        if abs(x1 - x0) >= self.DRAG_MIN:
+            lo, hi = sorted((int(round(x0)), int(round(x1))))
+            lo, hi = max(lo, 0), min(hi, len(ys) - 1)
+            s = lo + int(np.argmax(ys[lo:hi + 1]))
+        else:
+            s = G.snap(ys, int(round(x0))) if self.gen2 else E.snap(t, int(round(x0)))
+        if s not in self.clicks:
+            self.clicks.append(s)
         self._refresh_correction()
 
     def _refresh_correction(self):
@@ -739,7 +771,7 @@ class ReviewWindow(tk.Toplevel):
             self.fixed.pop(scan, None)
         else:
             for k in [k for k, v in self.fixed.items() if v == role and k != scan
-                      and not (self.gen2 and role == -1)]:
+                      and not (self.gen2 and role in (-1, -2, -3))]:
                 del self.fixed[k]                 # one peak per role
             self.fixed[scan] = role
         self._refresh_correction()
@@ -763,6 +795,10 @@ class ReviewWindow(tk.Toplevel):
                                  command=lambda r=k: self.set_role(scan, r))
             menu.add_command(label=("✓ " if cur == -1 else "   ") + "novel (not in the standard)",
                              command=lambda: self.set_role(scan, -1))
+            menu.add_command(label=("✓ " if cur == -2 else "   ") + "other variant: homoduplex",
+                             command=lambda: self.set_role(scan, -2))
+            menu.add_command(label=("✓ " if cur == -3 else "   ") + "other variant: heteroduplex",
+                             command=lambda: self.set_role(scan, -3))
         else:
             menu.add_command(label=("✓ " if cur is None else "   ") + "Let mass action decide",
                              command=lambda: self.set_role(scan, None))

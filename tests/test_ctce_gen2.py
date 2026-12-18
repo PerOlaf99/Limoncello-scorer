@@ -229,3 +229,59 @@ def test_ruler_marks_leave_out_ladder_bands(tmp_path, monkeypatch):
         "A03": {"std": [[1500, "100"], [1800, "150"]]},
         "A04": {"std": [[2210, "S1"], [2270, "S2"]]}})
     assert std_marks.ruler_bands("R") == {"A01": (2200, 2260, 2440, 2550), "A02": (2205, 2266, 2446, 2557)}
+
+
+def test_a_variant_the_standard_lacks_counts_in_your_fraction():
+    """B06 (MIT149): a spot dominated by a variant the standard lacks.  Its
+    peaks, clicked, count as mutant: a homoduplex ahead of the standard's
+    heteroduplexes, a heteroduplex after them -- or as the operator names it."""
+    T = _plate(seed=3)
+    pm, res, why = G.review_run("x", channels=[3, 4], T=T)
+    w = next(w for w in T if T[w]["_gt"] == "wt")
+    tr = res[w]["_trace"]
+    ticks = [int(round(t["scan"])) for t in tr["ticks"]]
+    wt_scan = next(p["scan"] for p in res[w]["peaks"] if p["kind"] == "wt")
+    mid = int((ticks[0] + ticks[1]) / 2)            # between S1 and S2: a homoduplex
+    late = ticks[3] + 30                            # behind S4: a heteroduplex
+    f = tr["ys"].copy()
+    f[mid], f[late] = 4 * f[wt_scan], 2 * f[wt_scan]       # make them peaks, taller than wt
+    tr = dict(tr, ys=f)
+    named = G.peaks_from_scans(pm, tr, [wt_scan, mid, late])
+    var = {p["scan"]: p["variant"] for p in named if p.get("variant")}
+    assert var == {mid: "homo", late: "hetero"}
+    h = {p["scan"]: p["area"] for p in named}
+    want = (h[mid] + 0.5 * h[late]) / sum(h.values())
+    assert G.mutant_fraction(named) == pytest.approx(want) and want > 0.1
+    said = G.peaks_from_scans(pm, tr, [wt_scan, mid, late], fixed={late: -2})
+    assert next(p for p in said if p["scan"] == late)["variant"] == "homo"
+    assert G.mutant_fraction(said) > G.mutant_fraction(named)
+
+
+def test_dragging_across_a_peak_marks_its_top():
+    import types
+    import ctce_review
+    ys = np.zeros(500)
+    ys[200], ys[260] = 50.0, 80.0
+    view = types.SimpleNamespace(correcting=True, clicks=[], gen2=True, DRAG_MIN=4,
+                                 result=lambda: {"_trace": {"ys": ys}}, _press=None)
+    view._refresh_correction = lambda: None
+    ax = object()
+    ev = lambda x: types.SimpleNamespace(button=1, inaxes=ax, xdata=x)   # noqa: E731
+    view._press = (ax, 230.0)
+    ctce_review.ReviewWindow._plot_release(view, ev(280.0))           # a drag over 230-280
+    assert view.clicks == [260]
+    view._press = (ax, 201.0)
+    ctce_review.ReviewWindow._plot_release(view, ev(201.5))           # a click snaps
+    assert view.clicks == [260, 200]
+
+
+
+def test_mass_action_fraction_needs_no_variant_homoduplex():
+    """B06: the reference homoduplex small, a variant's heteroduplexes big,
+    its own homoduplex unseen -- p_mut / p_ref = hets / (2 x reference)."""
+    peaks = [dict(kind="wt", area=2315.0), dict(kind="novel", variant="hetero", area=31475.0),
+             dict(kind="hetero", area=9813.0), dict(kind="novel", variant="hetero", area=5058.0),
+             dict(kind="novel", variant="hetero", area=10559.0)]
+    r = 56905.0 / (2 * 2315.0)
+    assert G.mass_action_fraction(peaks) == pytest.approx(r / (1 + r))     # 92 %
+    assert G.mass_action_fraction(peaks[:1]) is None

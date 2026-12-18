@@ -1287,6 +1287,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         genotyping_m.add_separator()
         genotyping_m.add_command(label="Mark peaks as standard…",
                                  command=self._gen_mark_std)
+        genotyping_m.add_command(label="Mark peaks as standard, with roles (H/X)…",
+                                 command=lambda: self._gen_mark_std(ask_roles=True))
         genotyping_m.add_command(label="Mark standard in shown wells",
                                  command=self._gen_mark_std_batch)
         genotyping_m.add_command(label="Mark peaks as ladder bands…",
@@ -4555,8 +4557,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
             "then Manual genotyping ▸ Mark peaks as standard…")
         return False
 
-    def _gen_mark_std(self):
+    def _gen_mark_std(self, ask_roles=False):
         """Mark the standard in every well the operator picked peaks in.
+        *ask_roles*: ask the role of each peak (H/X) whatever their number --
+        a standard of three alleles marked on four peaks is H H H X.
 
         Not just the last well clicked: picking four peaks on four wells and
         pressing this once has to mark four wells, otherwise the operator
@@ -4590,10 +4594,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         roles = None
         many = max((pk.standard_peak_count() for pk in targets), default=0)
-        if many > 4:
+        if many > 4 or (ask_roles and many >= 2):
             text = simpledialog.askstring(
                 "Internal standard",
-                f"{many} standard peaks picked: a standard of more than two alleles.\n"
+                f"{many} standard peaks picked.\n"
                 "Give the role of each peak in scan order: H for a homoduplex,\n"
                 "X for a heteroduplex (e.g. H H H X X X X for three alleles\n"
                 "whose standard shows four heteroduplexes).",

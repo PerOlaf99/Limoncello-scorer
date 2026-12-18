@@ -196,7 +196,8 @@ def _well7(pb, pa, rng):
                 _pos=[int(round(v)) for v in pos])
 
 
-GT7 = [(0.0, 0.0), (0.0, 0.2), (0.2, 0.0), (0.1, 0.1), (0.0, 0.4), (0.0, 0.05)]
+GT7 = [(0.0, 0.0), (0.0, 0.2), (0.2, 0.0), (0.1, 0.1), (0.0, 0.4), (0.0, 0.05), (0.0, 1.0)]
+# (0, 1.0): mtDNA homoplasmy for allele A -- no heteroduplex at all, mutant fraction 100 %
 
 
 @pytest.fixture(scope="module")
@@ -216,7 +217,7 @@ def test_a_three_allele_standard_finds_its_bands_and_pairs(plate7):
     T, gt, pm, res, data = plate7
     assert pm.homs == [0, 1, 2] and len(pm.bands) == 7
     assert pm.wt == 2                     # the homoduplex that dominates most wells
-    assert P.ref_name(pm) == "HOM3" and "HOM3 in" in P.wt_note(pm)
+    assert P.ref_name(pm) == "HOM3" and "HOM3 " in P.wt_note(pm)
     assert G.species_label(pm.species[2]) == "HOM3 (most common)" and G.species_label(pm.species[3]) == "HET1"
     assert pm.pairs == PAIRS7             # heteroduplexes to their alleles, by mass action
     right = sum(np.allclose(data["Q"][w], T[w]["_pos"], atol=3) for w in data["Q"])
@@ -229,6 +230,8 @@ def test_three_allele_fractions_and_calls(plate7):
         r = res[w]
         if pa + pb == 0:
             assert r["call"] == "wild type", (w, r["notes"])
+        elif pa + pb == 1:
+            assert r["call"] == "homozygous mutant" and r["fraction"] > 0.95, (w, r["notes"])
         else:
             assert r["call"] == "mutant", (w, r["fraction"])
             assert r["fraction"] == pytest.approx(pa + pb, abs=0.04), (w, r["notes"])
