@@ -89,6 +89,24 @@ homoduplexes, four heteroduplexes (F10 shows nine peaks).
 - Marking: once a run has a well with roles, more wells with the same number
   of picked peaks take them without asking.
 
+### Done: detection floors from the plate
+- `HOM_COUNTS` renamed `HOM_ALONE` (0.25 = homo share p^2, p >= 50 %; not a
+  homoplasmy threshold): with the het rule (each het p(1-p)) every fraction
+  is covered.
+- `band_floors`: per band, the quietest half of the wells' shares, median +
+  4 x spread, >= 0.5 %; used for a standard of more alleles and for listed
+  variants (4-band plates keep 3 %). A pair confirms an allele only beside
+  the reference or an allele already confirmed (HOM1 x HOM2 hets in a
+  reference spot are no evidence). Synthetic: 5 % beside 40 % seen in 22 of
+  24 wells, no WT called mutant.
+- MIT149 now (Per's 7 roles on row A + B06): 81 WT, 7 mutant (A06, B06,
+  C05, E04, F05, F10, G10), 7 no product, 1 no call; A01, A11 WT as Per.
+- The dilution curves (`*mt_nucl_#19_20*`) are not mutant-fraction
+  dilutions: they dilute input DNA for Per's mtDNA copy-number assay (an
+  mtDNA SNP against a nuclear variant at 19 or 20 copies); the ratio should
+  hold until the nuclear copies run out (qPCR fails this). Not calibration
+  data for the floor; a possible project of its own.
+
 ### Waiting on Per
 - Mark MIT149's seven standard peaks along row A with roles
   (H H H X X X X), so the plate is read as a three-allele standard. The role

@@ -262,3 +262,31 @@ def test_a_multi_allele_standard_is_read_from_the_marks(tmp_path, monkeypatch):
     assert std_marks.bands("R7", n=4) == {"A03": (2300, 2370, 2550, 2600)}   # not misread as four
     P.save_wt_choice("R7", 2, 7)
     assert P.wt_choice("R7", 7) == 2 and P.wt_choice("R7") is None
+
+
+def test_a_minor_variant_beside_a_large_one_is_seen():
+    """mtDNA: several variants in one spot.  B at 5 % beside A at 40 %: B's
+    heteroduplexes with the reference are 0.05 x 0.55 = 2.75 % each -- under
+    a fixed 3 %, above this plate's own background on those bands."""
+    rng = np.random.default_rng(13)
+    T, gt = {}, {}
+    for i in range(96):
+        w = f"{'ABCDEFGH'[i // 12]}{i % 12 + 1:02d}"
+        gt[w] = [(0.0, 0.0), (0.05, 0.4), (0.0, 0.0), (0.0, 0.2)][i % 4]
+        T[w] = _well7(*gt[w], rng)
+    marks = {w: tuple(T[w]["_pos"]) for w in list(T)[:8]}
+    pm, data = P.plate_model(T, [3, 4], marks=marks, roles=ROLES7)
+    res = P.well_results(T, pm, data)
+    assert max(pm.floors[j] for j in pm.pairs) < 0.0275
+    seen = 0
+    for w, (pb, pa) in gt.items():
+        notes = " ".join(res[w]["notes"])
+        if pb:
+            hom1 = next(x for x in res[w]["notes"] if x.startswith("Alleles")).split(",")[0]
+            seen += "not counted" not in hom1                  # counted: its pair is above the floor
+        elif not pa:
+            assert res[w]["call"] == "wild type", (w, notes)
+    assert seen >= 21                     # of 24 (a weak tail band now and then misplaced)
+    P.set_wt(T, pm, pm.wt)
+    P.well_results(T, pm, data)
+    assert pm.notes[-1].count("detection floor") == 1          # not piled up on a re-read

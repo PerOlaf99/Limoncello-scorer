@@ -36,7 +36,7 @@ from __future__ import annotations
 import itertools
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy.signal import find_peaks
@@ -311,7 +311,13 @@ def fit_quads(C, off, marks=None):
 
 
 SNAP_REL = 0.45          # a weak band is looked for this share of its nearest gap around its guess
-HOM_COUNTS = 0.25        # a homoduplex this share of a well counts without a heteroduplex
+HOM_ALONE = 0.25         # a variant's homoduplex this share of the well counts without heteroduplexes:
+                         # p^2 >= 0.25, i.e. mutant fraction >= 50 %; near homoplasmy the
+                         # heteroduplexes, p(1-p) each, vanish (99 % mutant: 1 % each), while
+                         # from ~3 % to 97 % they show -- together every fraction is covered
+FLOOR_MIN = 0.005        # a band's detection floor at least this share of the well ...
+FLOOR_K = 4.0            # ... else the plate's background on that band + this many spreads
+FLOOR_WELLS = 0.5        # the background: the quietest half of the wells on that band
 SNAP_MIN = 4             # ... and at least this many scans
 
 
@@ -678,6 +684,26 @@ def _variant_peaks(c, m, pm, off, vlist, top):
     return out
 
 
+def band_floors(shares: Dict[str, Sequence[float]]) -> np.ndarray:
+    """Per band, the share of a well a peak must reach to be more than the
+    plate's background there (stutter, shoulders, junk come back on the same
+    band in every well): the quietest half of the wells (FLOOR_WELLS) give
+    the background's median and spread; floor = median + FLOOR_K x spread,
+    never under FLOOR_MIN.  Replaces a fixed 3 %: a minor variant beside a
+    large one (mtDNA: many variants in one spot) has heteroduplexes with
+    the reference of p_v x p_ref each -- 5 % beside 40 %: 2.75 %."""
+    rows = np.array([list(v) for v in shares.values()], float)
+    if rows.size == 0:
+        return np.array([])
+    out = []
+    for col in rows.T:
+        low = np.sort(col)[:max(3, int(len(col) * FLOOR_WELLS))]
+        med = float(np.median(low))
+        spread = 1.4826 * float(np.median(np.abs(low - med)))
+        out.append(max(FLOOR_MIN, med + FLOOR_K * spread))
+    return np.array(out)
+
+
 def fragment_variants(pm, H, others) -> List[Dict[str, Any]]:
     """The fragment's variant list for this plate (ctce_variants): the saved
     ones measured under this standard, then those found on the plate that
@@ -713,7 +739,32 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
     nb = len(pm.bands)
     ext = [sp for sp in pm.species if sp["band"] is None]
     chs = "+".join(f"Ch{c}" for c in pm.is_channels)
+    if pm.notes:                        # read again (swap, variants): the plate note afresh
+        if not hasattr(pm, "_base_note"):
+            pm._base_note = pm.notes[-1]
+        pm.notes[-1] = pm._base_note
     vlist = fragment_variants(pm, H, others)
+    # each band's detection floor from the plate's own background (a
+    # standard of more alleles, and listed variants; four-band plates keep
+    # the fixed 3 %)
+    multi = bool(getattr(pm, "roles", None))
+    good = {w: h for w, h in H.items() if sum(h) >= 20 * C[w]["fs"]}
+    floors = band_floors({w: np.array(h) / sum(h) for w, h in good.items()}) if multi else None
+    vfloor = {}
+    if vlist:
+        vsh = {}
+        for w, h in good.items():
+            got = {(vid, role, round(o["r"], 4)): o["h"] / sum(h)
+                   for o, vid, role in _variant_peaks(C[w], pm.maps.get(w), pm, off, vlist, max(h))}
+            vsh[w] = got
+        keys = sorted({k for g in vsh.values() for k in g})
+        if keys:
+            fl = band_floors({w: [g.get(k, 0.0) for k in keys] for w, g in vsh.items()})
+            vfloor = dict(zip(keys, fl))
+    if multi and floors is not None and len(floors):
+        pm.floors = floors
+        pm.notes[-1] += "; detection floor on this plate (its own background): " + ", ".join(
+            f"{_band_name(pm, j)} {100 * floors[j]:.1f} %" for j in sorted(pm.pairs))
     out = {}
     for w in E.WELLS:
         if w not in T:
@@ -756,22 +807,37 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
                                       saturated=bool(T[w]["A"][xa, E.SIG] >= CLIP)))
                 fr = allele_fractions(pm, h)
                 frac = 1.0 - fr[wt]
+                counted = False         # a variant confirmed by its heteroduplexes or homoduplex
                 if len(fr) > 2:
-                    # a variant counts with a heteroduplex of its own in the
-                    # well (a standard of more bands puts some background on
-                    # each), or when its homoduplex is a good share of the
-                    # well: mtDNA homoplasmy (100 % mutant) has no
-                    # heteroduplex at all
-                    # a heteroduplex pair: both of its bands (the two strand
-                    # combinations stand together; background on one band
-                    # alone is no variant), or its one band when merged
+                    # a variant counts with a heteroduplex pair of its own:
+                    # both bands (the two strand combinations stand
+                    # together; background on one band alone is no variant)
+                    # above the band's floor -- the plate's background there
+                    # and the well's noise; or with its homoduplex at
+                    # HOM_ALONE (>= 50 % mutant: near homoplasmy there are
+                    # hardly any heteroduplexes)
                     by_pair = {}
+                    noise = 8 * c["fs"] / tot4             # the well's own noise
                     for j, ab in pm.pairs.items():
-                        by_pair.setdefault(ab, []).append(h[j] / tot4)
-                    seen = {ab for ab, v in by_pair.items() if min(v) >= G.MIN_SHARE}
-                    conf = {a for a in fr if a != wt and (
-                        h[a] / tot4 >= HOM_COUNTS or any(a in ab for ab in seen))}
+                        fl = max(floors[j], noise) if floors is not None and len(floors) else G.MIN_SHARE
+                        by_pair.setdefault(ab, []).append(h[j] / tot4 >= fl)
+                    seen = {ab for ab, v in by_pair.items() if all(v)}
+                    # a pair confirms an allele only beside the reference or
+                    # an allele already confirmed (HOM1 x HOM2 heteroduplexes
+                    # in a spot of the reference say nothing of either)
+                    conf = {a for a in fr if a != wt and h[a] / tot4 >= HOM_ALONE}
+                    known = conf | {wt}
+                    grew = True
+                    while grew:
+                        grew = False
+                        for ab in seen:
+                            for a, b in (ab, ab[::-1]):
+                                if b in known and a not in known:
+                                    known.add(a)
+                                    conf.add(a)
+                                    grew = True
                     frac = float(sum(fr[a] for a in conf))
+                    counted = bool(conf)
                     notes.append("Alleles: " + ", ".join(
                         f"{_band_name(pm, a)} {100 * v:.1f} %" + (" (reference)" if a == wt else
                                                       "" if a in conf else " (no heteroduplex: not counted)")
@@ -784,15 +850,17 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
                         if role == "homo":
                             hom[vid] = hom.get(vid, 0.0) + o["h"]
                         else:
-                            hets.setdefault(vid, []).append(o["h"] / tot)
+                            fl = max(vfloor.get((vid, role, round(o["r"], 4)), G.MIN_SHARE),
+                                     8 * c["fs"] / tot)
+                            hets.setdefault(vid, []).append(o["h"] / tot >= fl)
                     # as the standard's alleles: a variant counts with its
-                    # heteroduplexes (every listed one >= 3 %) or a
-                    # homoduplex >= 25 % of the well (homoplasmy)
+                    # heteroduplexes (every listed one above its floor) or a
+                    # homoduplex of HOM_ALONE (mutant fraction >= 50 %)
                     nhet = {v["id"]: len(v.get("het_r", [])) for v in vlist}
-                    conf = {vid for vid in mass if hom.get(vid, 0.0) / tot >= HOM_COUNTS or (
-                        len(hets.get(vid, [])) >= max(1, nhet.get(vid, 1))
-                        and min(hets[vid]) >= G.MIN_SHARE)}
+                    conf = {vid for vid in mass if hom.get(vid, 0.0) / tot >= HOM_ALONE or (
+                        len(hets.get(vid, [])) >= max(1, nhet.get(vid, 1)) and all(hets[vid]))}
                     frac = (frac * tot4 + sum(mass[v] for v in conf)) / tot
+                    counted = counted or bool(conf)
                     notes.append("Variants: " + ", ".join(
                         f"V{vid} {100 * v / tot:.1f} %" + ("" if vid in conf else " (no heteroduplex pair: not counted)")
                         for vid, v in sorted(mass.items())))
@@ -826,8 +894,8 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
                 # (and dotted on the plate map), not hiding its fraction
                 if frac >= G.HOM_MUT:
                     call = "homozygous mutant"
-                elif frac >= G.MIN_SHARE:
-                    call = "mutant"
+                elif frac >= G.MIN_SHARE or (counted and frac > 0):
+                    call = "mutant"     # (a confirmed variant under 3 %, above its floor)
                 else:
                     call = "wild type"
                 if oth:
