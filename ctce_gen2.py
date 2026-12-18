@@ -1018,9 +1018,11 @@ def _review_run(folder, channels="card", T=None):
     roles, pmarks = P.marked_pattern(folder)
     if roles:      # the operator marked a standard of more alleles: pattern mode, as marked
         chs = channels or is_channels(T)
-        pp, data = P.plate_model(T, chs, wt=P.wt_choice(folder, len(roles)), marks=pmarks, roles=roles)
+        pp, data = P.plate_model(T, chs, wt=P.wt_choice(folder, len(roles)), marks=pmarks, roles=roles,
+                                 strong_marks=P.marked_bands(folder))
         if pp is not None:
             pp._T = T
+            pp.run = str(folder)
             return pp, P.well_results(T, pp, data), ""
     marks = std_marks.ruler_bands(folder)
     pm = plate_model(T, channels)
@@ -1037,6 +1039,7 @@ def _review_run(folder, channels="card", T=None):
         pp, data = P.plate_model(T, channels, wt=P.wt_choice(folder), marks=P.marked_bands(folder))
         if pp is not None:
             pp._T = T                    # kept for the review's Swap wild type
+            pp.run = str(folder)         # the fragment's variant list
             return pp, P.well_results(T, pp, data), ""
         if data.get("why"):
             return None, {}, data["why"]
@@ -1126,8 +1129,13 @@ def peaks_from_scans(pm, tr, scans, fixed=None) -> List[Dict[str, Any]]:
     for x, a in zip(xs, areas):
         u = float(m([x])[0]) - pm.dye_shift if m is not None else None
         k = fx.get(x)
-        said = {-2: "homo", -3: "hetero"}.get(k)
-        if said:
+        said = {-2: "homo", -3: "hetero"}.get(k) if not isinstance(k, str) else None
+        vid = None
+        if isinstance(k, str):               # "V4:homo": a variant of the fragment's list
+            v, said = k.split(":")
+            vid = int(v.lstrip("V"))
+            k = -1
+        elif said:
             k = -1
         if k is None and u is not None:
             d = [abs(u - sp["u"]) for sp in pm.species]
@@ -1142,6 +1150,11 @@ def peaks_from_scans(pm, tr, scans, fixed=None) -> List[Dict[str, Any]]:
             role = "novel " + (_between(u, pm.bands) if u is not None else f"@{x}")
         q = dict(scan=int(x), height=float(f[x]), net_height=float(f[x]), area=float(a),
                  role=role, species=k, kind=kind, novel=novel, color=col)
+        if vid is not None:
+            q["role"] = f"V{vid} {'homo' if said == 'homo' else 'het'}"
+            q["vid"] = vid
+        if u is not None and pm.bands:
+            q["r"] = (u - pm.bands[0]) / (pm.bands[-1] - pm.bands[0])
         if kind in ("novel", "other"):
             q["variant"] = said or ("hetero" if hom1 is not None and u is not None and u > hom1 + COELUTE
                                     else "homo")

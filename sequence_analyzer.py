@@ -4594,7 +4594,19 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         roles = None
         many = max((pk.standard_peak_count() for pk in targets), default=0)
-        if many > 4 or (ask_roles and many >= 2):
+        # the run's standard already marked with roles in another well (one
+        # well is enough): the same number of peaks takes the same roles
+        known = ()
+        try:
+            import std_marks
+            known, _ = std_marks.pattern_bands(Path(targets[0].path).parent.name)
+        except Exception:                                       # noqa: BLE001
+            known = ()
+        if known and len(known) == many and not ask_roles:
+            roles = list(known)
+            self.status_var.set("Roles as already marked on this run: " +
+                                " ".join("H" if r == "HOM" else "X" for r in roles))
+        elif many > 4 or (ask_roles and many >= 2):
             text = simpledialog.askstring(
                 "Internal standard",
                 f"{many} standard peaks picked.\n"

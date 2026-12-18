@@ -772,7 +772,7 @@ class ReviewWindow(tk.Toplevel):
             self.fixed.pop(scan, None)
         else:
             for k in [k for k, v in self.fixed.items() if v == role and k != scan
-                      and not (self.gen2 and role in (-1, -2, -3))]:
+                      and not (self.gen2 and (role in (-1, -2, -3) or isinstance(role, str)))]:
                 del self.fixed[k]                 # one peak per role
             self.fixed[scan] = role
         self._refresh_correction()
@@ -800,6 +800,7 @@ class ReviewWindow(tk.Toplevel):
                              command=lambda: self.set_role(scan, -2))
             menu.add_command(label=("✓ " if cur == -3 else "   ") + "other variant: heteroduplex",
                              command=lambda: self.set_role(scan, -3))
+            self._variant_menu(menu, scan, cur)
         else:
             menu.add_command(label=("✓ " if cur is None else "   ") + "Let mass action decide",
                              command=lambda: self.set_role(scan, None))
@@ -816,6 +817,75 @@ class ReviewWindow(tk.Toplevel):
             menu.tk_popup(x, y)
         finally:
             menu.grab_release()
+
+    def _variant_menu(self, menu, scan, cur):
+        """The fragment's variant list (ctce_variants): name a peak as a
+        numbered variant's homoduplex or heteroduplex, start a new one, or
+        keep the variants the engine found on this plate."""
+        import ctce_pattern as P
+        import ctce_variants as V
+        pm = self.plate.get(self.run)
+        if getattr(pm, "mode", "") != "pattern" or not getattr(pm, "run", None):
+            return
+        ruler = V.ruler_of(pm)
+        n_std = len(getattr(pm, "homs", [0, 1]))
+        menu.add_separator()
+        frag = V.fragment_of(pm.run)
+        menu.add_command(label=f"Variants of {frag}:", state="disabled")
+        for v in V.variants(pm.run, ruler):
+            for role, word in (("homo", "homoduplex"), ("hetero", "heteroduplex")):
+                key = f"V{v['id']}:{role}"
+                menu.add_command(label=("✓ " if cur == key else "   ") + f"V{v['id']}: {word}",
+                                 command=lambda k=key: self._name_variant(scan, k))
+        nid = V.next_id(pm.run, n_std)
+        menu.add_command(label=f"   new variant V{nid}: homoduplex",
+                         command=lambda: self._name_variant(scan, None))
+        found = getattr(pm, "found_variants", None) or []
+        if found:
+            menu.add_command(label="   keep the variants found on this plate: " +
+                             ", ".join(f"V{v['id']}?" for v in found), command=self._keep_found)
+
+    def _peak_r(self, scan):
+        """A peak's place on the standard's ruler (0 first band, 1 last)."""
+        pm = self.plate[self.run]
+        q = G.peaks_from_scans(pm, self.result()["_trace"], [scan])
+        return q[0].get("r") if q else None
+
+    def _name_variant(self, scan, key):
+        """Name a peak as a variant of the fragment (key "V4:homo"), or start
+        a new variant with it as the homoduplex (key None); the list is
+        saved for the fragment and the run's wells are read again."""
+        import ctce_pattern as P
+        import ctce_variants as V
+        pm = self.plate[self.run]
+        r = self._peak_r(scan)
+        if r is None:
+            return
+        ruler, n_std = V.ruler_of(pm), len(getattr(pm, "homs", [0, 1]))
+        if key is None:
+            vid = V.add(pm.run, ruler, n_std, hom_r=r, wells=[self.well])
+            key = f"V{vid}:homo"
+        else:
+            vid, role = int(key.split(":")[0][1:]), key.split(":")[1]
+            V.add(pm.run, ruler, n_std, hom_r=r if role == "homo" else None,
+                  het_r=[r] if role == "hetero" else [], wells=[self.well], vid=vid)
+        self._rescore_pattern()
+        self.set_role(scan, key)
+
+    def _keep_found(self):
+        import ctce_variants as V
+        pm = self.plate[self.run]
+        ruler, n_std = V.ruler_of(pm), len(getattr(pm, "homs", [0, 1]))
+        for v in getattr(pm, "found_variants", None) or []:
+            V.add(pm.run, ruler, n_std, hom_r=v["hom_r"], het_r=v["het_r"], source="engine",
+                  wells=v["wells"])
+        self._rescore_pattern()
+        self._refresh_correction()
+
+    def _rescore_pattern(self):
+        import ctce_pattern as P
+        pm = self.plate[self.run]
+        self.scored[self.run] = P.well_results(pm._T, pm, pm._pattern)
 
     def _map_click(self, ev):
         if self.correcting or self.run is None:

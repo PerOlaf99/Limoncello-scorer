@@ -66,6 +66,28 @@ homoduplexes, four heteroduplexes (F10 shows nine peaks).
   Per's 80-90 % was by eye, a sanity check, not a target: compare the two
   methods against his reviewed wells once there are many.
 
+### Done: the variant list per fragment (uncommitted at the time of writing)
+- `ctce_variants.py`: `library/ctce_variants.json`, {fragment: variants},
+  fragment = P#F# in the run name; each variant: id (after the standard's
+  alleles), ruler (the standard's roles), hom_r, het_r (places on the
+  standard's ruler, 0 first band, 1 last), source, seen wells.
+- Review right-click: new variant / V4 homo / V4 het / keep found variants;
+  `peaks_from_scans` takes fixed "V4:homo".
+- `ctce_pattern.well_results`: listed variants measured at their places in
+  every well (`_variant_peaks`), counted with their heteroduplexes (all
+  listed ones >= 3 %) or a homoduplex >= 25 %; their peaks count as product.
+  `V.discover` proposes recurring variants (>= 3 wells, a homo and a het,
+  clear of the bands by 0.04, mass-action fit within 3x): proposals only.
+- Three-allele mode: the four tallest come from the 4-band marks in other
+  wells too (`strong_marks`); heteroduplex pairs from the standard first
+  (`_assign_hets`); an allele counts only with both bands of a pair.
+- MIT149 now (Per's 7 roles on B06 + row A): 74 WT, 15 mutant, 6 no product,
+  1 no call. Simulated naming of C03's variant (homo 2809, hets 2990/3067,
+  standard scale) puts it in C03 37.6 %, C12 74 %, H12 42 %; C11 41 % lacks
+  one het (not counted). Per should check those wells.
+- Marking: once a run has a well with roles, more wells with the same number
+  of picked peaks take them without asking.
+
 ### Waiting on Per
 - Mark MIT149's seven standard peaks along row A with roles
   (H H H X X X X), so the plate is read as a three-allele standard. The role

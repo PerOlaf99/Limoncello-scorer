@@ -315,14 +315,17 @@ HOM_COUNTS = 0.25        # a homoduplex this share of a well counts without a he
 SNAP_MIN = 4             # ... and at least this many scans
 
 
-def fit_multi(C, off, marks, roles):
+def fit_multi(C, off, marks, roles, strong_marks=None):
     """A standard of more than two alleles (roles from the operator's
     marks): each well's bands.  The standard's four tallest bands (by the
     marks' height pattern) are fitted as the four of an ordinary standard;
     the weaker ones -- a minor allele's homoduplex, heteroduplexes of
     unequal partners -- are put where the marks place them against the
     four, and snapped to the nearest standard peak.  Marked wells keep
-    their marks.  Returns (Q, gaps of the four, profile of the four) or
+    their marks.  *strong_marks*: {well: four bands} marked as a standard of
+    two alleles in other wells -- the larger standard's four tallest (MIT149:
+    row A marked HOM1 HOM2 HET1 HET2 before B06 was marked with all seven):
+    they set the four's spacing and tolerance too, and those wells keep them.  Returns (Q, gaps of the four, profile of the four) or
     Nones."""
     import std_marks
     k = len(roles)
@@ -333,9 +336,15 @@ def fit_multi(C, off, marks, roles):
     strong = sorted(int(i) for i in np.argsort(-prof_all)[:K])
     weak = [i for i in range(k) if i not in strong]
     sm = {w: tuple(q[i] for i in strong) for w, q in marks.items()}
-    gaps = np.median([np.diff(q) for q in sm.values()], 0).astype(float)
-    tol = std_marks.tolerance(sm, gaps, GAP_TOL)
-    ref = np.median([q for q in sm.values()], 0).astype(float)
+    sm4 = {w: tuple(q) for w, q in (strong_marks or {}).items()
+           if w in C and w not in marks and len(q) == K}
+    if sm4:          # the same four: their spacing like the others'
+        odd = std_marks.outliers({**sm4, **sm})
+        sm4 = {w: q for w, q in sm4.items() if w not in odd}
+    sm_all = {**sm4, **sm}
+    gaps = np.median([np.diff(q) for q in sm_all.values()], 0).astype(float)
+    tol = std_marks.tolerance(sm_all, gaps, GAP_TOL)
+    ref = np.median([q for q in sm_all.values()], 0).astype(float)
     wu = {i: float(np.median([G.Mapping(np.array(sm[w], float), ref)([marks[w][i]])[0] for w in marks]))
           for i in weak}
     prof = np.median([_std_profile(C[w], q) for w, q in sm.items()], 0)
@@ -349,9 +358,12 @@ def fit_multi(C, off, marks, roles):
             # the standard alone places the four: the sample's own
             # variants sit on the weak bands as strongly as on these
             cand = _candidates(c, off, sample=False)
-            if len(cand) < K:
+            if w in sm4:
+                q4 = sm4[w]
+            elif len(cand) < K:
                 continue
-            q4 = _best_quad(c, cand, off, gaps, prof, tol, mass=False)
+            else:
+                q4 = _best_quad(c, cand, off, gaps, prof, tol, mass=False)
             if q4 is None:
                 continue
             full = dict(zip(strong, (float(x) for x in q4)))
@@ -384,31 +396,38 @@ def fit_multi(C, off, marks, roles):
 
 def _assign_hets(H, homs, hets, std_h):
     """{heteroduplex band: (allele band a, allele band b)}: which pair of
-    alleles each heteroduplex comes from.  A pair's heteroduplexes go with
-    the geometric mean of its homoduplexes (mass action: het ~ 2 p_a p_b,
-    homo ~ p_a^2); each band's response is taken from the standard, and the
-    assignment that best explains the plate's wells wins (at most two bands
-    a pair: its two strand combinations)."""
+    alleles each heteroduplex comes from.  Mass action: a pair's
+    heteroduplexes stand 2 p_a p_b against homoduplexes p_a^2, p_b^2, so in
+    the standard each heteroduplex band is about half of 2 sqrt(homo_a x
+    homo_b) (the whole of it when the pair's two bands merge into one) --
+    the standard decides most, as all its alleles are in it.  The plate's
+    wells where two homoduplexes are clearly present (>= 3 % each; most
+    wells hold one allele and a little background on every band, which says
+    nothing about pairs) check the choice.  At most two bands a pair."""
     pairs = list(itertools.combinations(homs, 2))
     if len(pairs) == 1:
         return {j: pairs[0] for j in hets}
-    rows = [np.array(h, float) for h in H.values() if max(h) > 0]
+    rows = []
+    for h in H.values():
+        h = np.array(h, float)
+        t = h.sum()
+        if t > 0 and sum(h[a] / t >= G.MIN_SHARE for a in homs) >= 2:
+            rows.append(h)
     best = None
     for combo in itertools.product(range(len(pairs)), repeat=len(hets)):
-        if np.bincount(combo, minlength=len(pairs)).max() > 2:
+        n_of = np.bincount(combo, minlength=len(pairs))
+        if n_of.max() > 2:
             continue
         err = 0.0
-        lr = []
         for j, pi in zip(hets, combo):
             a, b = pairs[pi]
-            r = std_h[j] / max(2 * np.sqrt(std_h[a] * std_h[b]), 1e-9)
-            lr.append(np.log(max(r, 1e-9)))
+            full = 2 * np.sqrt(std_h[a] * std_h[b])
+            share = 1.0 if n_of[pi] == 1 else 0.5        # a merged pair: one band holds it all
+            err += float(np.log(max(std_h[j], 1e-9) / max(share * full, 1e-9)) ** 2)
+            r = std_h[j] / max(full, 1e-9)
             for h in rows:
                 fl = 0.02 * h.max()
-                pred = r * 2 * np.sqrt(h[a] * h[b])
-                err += float(np.log((h[j] + fl) / (pred + fl)) ** 2)
-        err /= max(len(rows), 1)
-        err += 0.1 * float(np.var(lr))           # the standard's bands alike in response
+                err += float(np.log((h[j] + fl) / (r * 2 * np.sqrt(h[a] * h[b]) + fl)) ** 2) / len(rows)
         if best is None or err < best[0]:
             best = (err, combo)
     return {j: pairs[pi] for j, pi in zip(hets, best[1])}
@@ -478,7 +497,8 @@ def _species_name(r, std) -> str:
     return f"{'other' if std else 'novel'} @{r:.2f}"
 
 
-def plate_model(T, channels, wt=None, marks=None, roles=None) -> Tuple[Optional[G.PlateModel], Dict[str, Any]]:
+def plate_model(T, channels, wt=None, marks=None, roles=None,
+                strong_marks=None) -> Tuple[Optional[G.PlateModel], Dict[str, Any]]:
     """The plate's four product bands and other species, each well mapped
     on them.  *wt*: the homoduplex (0, 1) the operator set as the wild type;
     else the plate's guess.  *marks*: the operator's marked bands per well
@@ -501,7 +521,7 @@ def plate_model(T, channels, wt=None, marks=None, roles=None) -> Tuple[Optional[
     if co < MIN_COELUTE and not marks:
         return None, dict(why=f"the sample does not run on its standard ({100 * co:.0f} % of its "
                               f"strong peaks on a standard peak; good plates 47-88 %) -- a failed run?")
-    Q, gaps, prof = fit_multi(C, off, marks, roles) if multi else fit_quads(C, off, marks)
+    Q, gaps, prof = fit_multi(C, off, marks, roles, strong_marks) if multi else fit_quads(C, off, marks)
     if not Q:
         return None, {}
     bands = [float(np.median([q[i] for q in Q.values()])) for i in range(k)]
@@ -578,8 +598,12 @@ def plate_model(T, channels, wt=None, marks=None, roles=None) -> Tuple[Optional[
         pm.notes.append(f"standard bands as you marked them in {len(marks)} wells "
                         f"({', '.join(sorted(marks))}); the other wells fitted to their pattern")
     if multi:
+        four = sorted(w for w in (strong_marks or {}) if w in Q and w not in marks)
         pm.notes.append(f"standard bands as you marked them in {len(marks)} wells "
-                        f"({', '.join(sorted(marks))}); the other wells fitted to them")
+                        f"({', '.join(sorted(marks))})"
+                        + (f", its four tallest as you marked them in {len(four)} more "
+                           f"({', '.join(four)})" if four else "")
+                        + "; the other wells fitted to them")
     if odd:
         pm.notes[-1] += "; left out: " + "; ".join(
             f"your standard marks in {w} ({why}: a peak named wrongly, or another band set?)"
@@ -623,6 +647,63 @@ def wt_note(pm) -> str:
     return f"Wild type: S{pm.wt + 1} (the first homoduplex, as on all hand-scored plates)"
 
 
+def _variant_peaks(c, m, pm, off, vlist, top):
+    """[(peak, variant number, "homo"/"hetero")] the fragment's listed
+    variants in one well, measured at their places on the standard's ruler
+    (as the standard's own bands are): the top of a sample peak near the
+    place (half the list's match tolerance), standing 8 noise units clear."""
+    if not vlist or m is None:
+        return []
+    import ctce_variants as V
+    f = c["f"]
+    b0, span = pm.bands[0], pm.bands[-1] - pm.bands[0]
+    out = []
+    for v in vlist:
+        places = ([("homo", v["hom_r"])] if v.get("hom_r") is not None else []) + \
+            [("hetero", r) for r in v.get("het_r", [])]
+        for role, r in places:
+            x0 = int(round(float(m.inverse([b0 + r * span])[0]) + off))
+            # a listed place is a median over wells: half the match tolerance
+            reach = max(CO, int(round(0.5 * V.MATCH * abs(float(m.inverse([b0 + span])[0])
+                                                          - float(m.inverse([b0])[0])))))
+            lo, hi = max(1, x0 - reach), min(len(f) - 1, x0 + reach + 1)
+            if hi <= lo:
+                continue
+            xa = lo + int(np.argmax(f[lo:hi]))
+            if f[xa] < 8 * c["fs"] or f[xa] < f[xa - 1] or f[xa] < f[xa + 1]:
+                continue
+            if any(abs(xa - o["x"]) <= CO for o, _, _ in out):
+                continue
+            out.append((dict(x=xa, h=float(f[xa]), r=r, rel=float(f[xa] / max(top, 1e-9))), v["id"], role))
+    return out
+
+
+def fragment_variants(pm, H, others) -> List[Dict[str, Any]]:
+    """The fragment's variant list for this plate (ctce_variants): the saved
+    ones measured under this standard, then those found on the plate that
+    the list lacks (pm.found_variants, kept when the operator says so).
+    Empty when the plate's run is not known (pm.run)."""
+    run = getattr(pm, "run", None)
+    if not run:
+        return []
+    import ctce_variants as V
+    ruler = V.ruler_of(pm)
+    saved = V.variants(run, ruler)
+    ref = {w: float(h[pm.wt]) for w, h in H.items()}
+    span = pm.bands[-1] - pm.bands[0]
+    band_r = [(b - pm.bands[0]) / span for b in pm.bands]
+    found = V.discover(others, ref, saved, V.next_id(run, len(getattr(pm, "homs", [0, 1]))), band_r)
+    pm.found_variants = found
+    pm.variant_ruler = ruler
+    if found:
+        pm.notes[-1] += "; variants found here, not yet on the fragment's list (keep them in the " \
+            "review): " + "; ".join(
+                f"V{v['id']}? homoduplex @{v['hom_r']:.2f}, heteroduplexes "
+                f"{', '.join(f'@{x:.2f}' for x in v['het_r'])} in {len(v['wells'])} wells"
+                for v in found)
+    return saved                 # only kept variants count
+
+
 def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
     """{well: review result} in the form :func:`ctce_gen2.review_run` gives."""
     C, Q, H, others, off = data["C"], data["Q"], data["H"], data["others"], data["off"]
@@ -632,6 +713,7 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
     nb = len(pm.bands)
     ext = [sp for sp in pm.species if sp["band"] is None]
     chs = "+".join(f"Ch{c}" for c in pm.is_channels)
+    vlist = fragment_variants(pm, H, others)
     out = {}
     for w in E.WELLS:
         if w not in T:
@@ -648,7 +730,12 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
             q = Q[w]
             h = H[w]
             tot4 = sum(h)
-            if tot4 < G.NO_PRODUCT_FRAC * plate_total or tot4 < 20 * c["fs"]:
+            # peaks of the fragment's other variants (its variant list) are
+            # product too: a spot dominated by a variant the standard lacks
+            # (MIT149 B06) is not "no product"
+            vpk = _variant_peaks(c, m, pm, off, vlist, max(h))
+            vtot = float(sum(o["h"] for o, _, _ in vpk))
+            if tot4 + vtot < G.NO_PRODUCT_FRAC * plate_total or tot4 + vtot < 20 * c["fs"]:
                 call = "no product"
                 warnings.append("product below 10 % of the plate median")
             else:
@@ -671,14 +758,51 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
                     # each), or when its homoduplex is a good share of the
                     # well: mtDNA homoplasmy (100 % mutant) has no
                     # heteroduplex at all
-                    conf = {a for a in fr if a != wt and (h[a] / tot4 >= HOM_COUNTS or any(
-                        h[j] / tot4 >= G.MIN_SHARE for j, ab in pm.pairs.items() if a in ab))}
+                    # a heteroduplex pair: both of its bands (the two strand
+                    # combinations stand together; background on one band
+                    # alone is no variant), or its one band when merged
+                    by_pair = {}
+                    for j, ab in pm.pairs.items():
+                        by_pair.setdefault(ab, []).append(h[j] / tot4)
+                    seen = {ab for ab, v in by_pair.items() if min(v) >= G.MIN_SHARE}
+                    conf = {a for a in fr if a != wt and (
+                        h[a] / tot4 >= HOM_COUNTS or any(a in ab for ab in seen))}
                     frac = float(sum(fr[a] for a in conf))
                     notes.append("Alleles: " + ", ".join(
                         f"{_band_name(pm, a)} {100 * v:.1f} %" + (" (reference)" if a == wt else
                                                       "" if a in conf else " (no heteroduplex: not counted)")
                         for a, v in sorted(fr.items())))
+                if vpk:
+                    tot = tot4 + vtot
+                    mass, hom, hets = {}, {}, {}
+                    for o, vid, role in vpk:
+                        mass[vid] = mass.get(vid, 0.0) + (1.0 if role == "homo" else 0.5) * o["h"]
+                        if role == "homo":
+                            hom[vid] = hom.get(vid, 0.0) + o["h"]
+                        else:
+                            hets.setdefault(vid, []).append(o["h"] / tot)
+                    # as the standard's alleles: a variant counts with its
+                    # heteroduplexes (every listed one >= 3 %) or a
+                    # homoduplex >= 25 % of the well (homoplasmy)
+                    nhet = {v["id"]: len(v.get("het_r", [])) for v in vlist}
+                    conf = {vid for vid in mass if hom.get(vid, 0.0) / tot >= HOM_COUNTS or (
+                        len(hets.get(vid, [])) >= max(1, nhet.get(vid, 1))
+                        and min(hets[vid]) >= G.MIN_SHARE)}
+                    frac = (frac * tot4 + sum(mass[v] for v in conf)) / tot
+                    notes.append("Variants: " + ", ".join(
+                        f"V{vid} {100 * v / tot:.1f} %" + ("" if vid in conf else " (no heteroduplex pair: not counted)")
+                        for vid, v in sorted(mass.items())))
+                for o, vid, role in vpk:
+                    name = f"V{vid} {'homo' if role == 'homo' else 'het'}"
+                    oth.append(dict(name=name, novel=True, rel=o["rel"]))
+                    peaks.append(dict(scan=o["x"], height=o["h"], net_height=o["h"], area=o["h"],
+                                      role=name, species=-1, kind="novel", novel=True,
+                                      variant=role, variant_said=True, vid=vid,
+                                      color=G.KIND_COLOR["novel"],
+                                      saturated=bool(T[w]["A"][o["x"], E.SIG] >= CLIP)))
                 for o in others.get(w, []):
+                    if any(abs(o["x"] - v["x"]) <= CO for v, _, _ in vpk):
+                        continue
                     j = None
                     if ext:
                         d = [abs(o["r"] - sp["r"]) for sp in ext]
