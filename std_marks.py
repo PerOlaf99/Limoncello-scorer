@@ -223,3 +223,18 @@ def ladder_bands(run) -> Tuple[Dict[str, list], Optional[int]]:
                     pass
     col = max(set(cols), key=cols.count) if cols else None
     return out, col
+
+
+
+def ruler_bands(run) -> Dict[str, Tuple[int, ...]]:
+    """{well: scans} the operator's standard marks on *run* as a ruler: every
+    mark not named by a length (those are ladder bands), in scan order, the
+    wells with the most common number of marks (at least two)."""
+    out = {w: tuple(int(x) for x, n in pairs if bp_of(n) is None)
+           for w, pairs in all_marks(run).items()}
+    out = {w: q for w, q in out.items() if len(q) >= 2}
+    if not out:
+        return {}
+    counts = [len(q) for q in out.values()]
+    k = max(set(counts), key=counts.count)
+    return {w: q for w, q in out.items() if len(q) == k}

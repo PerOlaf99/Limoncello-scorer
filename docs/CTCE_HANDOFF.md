@@ -43,7 +43,10 @@ needs the OY disk 78B0C7DE1FA7081C).
 2. Marks are wired into the SNP engine, pattern mode, the pool review
    (`std_marks.anchors`) and fragment sizing (`std_marks.ladder_bands`: marks
    named by a length in bp, Manual genotyping ▸ Mark peaks as ladder bands…).
-   Still to do: the gen-1/gen-2 mutation engines.
+   Gen-2's ruler reads them too (`std_marks.ruler_bands`, any names but
+   lengths); the ruler-or-pattern choice is still made without marks (a
+   marked ruler on MIT149 misreads columns 11-12: its single template-scan
+   dye offset stretches in compressed capillaries). Gen-1 uses no standard.
 3. Two engines overlap for CTCE plates: the SNP engine (nuclear SNPs) and the
    CTCE review's pattern mode (mtDNA, mutant fraction). Nothing stops running
    the wrong one; consider a hint in the plate note.

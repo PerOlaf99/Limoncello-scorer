@@ -334,9 +334,14 @@ def _template(Z: Dict[str, np.ndarray], maps, R0, R1):
     return acc / max(1, len(maps))
 
 
-def fit_ruler(S: Dict[str, Tuple[np.ndarray, float]], F=None):
+def fit_ruler(S: Dict[str, Tuple[np.ndarray, float]], F=None, marks=None):
     """Template bands and each well's mapping, from the standard traces (and
-    the sample traces *F*, which say where the product runs)."""
+    the sample traces *F*, which say where the product runs).  *marks*
+    ({well: band scans}, std_marks.ruler_bands): the operator's standard
+    marks lead -- the reference well is a marked one and the region is around
+    its marks, the number of bands is the number marked, and marked wells map
+    on their marks exactly."""
+    marks = {w: tuple(int(x) for x in q) for w, q in (marks or {}).items() if w in S and len(q) >= 2}
     prod = {w: product_peaks(*F[w]) for w in S} if F else {}
 
     def pick(regions):
@@ -360,9 +365,13 @@ def fit_ruler(S: Dict[str, Tuple[np.ndarray, float]], F=None):
         inside = sum(r[0] - DYE_SHIFT_MAX <= q <= r[1] + DYE_SHIFT_MAX for q in prod[ref])
         if 2 * inside < len(prod[ref]):
             ref, good = pick({w: _band_region(s, sig, prod.get(w)) for w, (s, sig) in S.items()})
-    if ref is None:
+    if marks:
+        ref = max(marks, key=lambda w: float(np.median([S[w][0][x] for x in marks[w]])) / S[w][1])
+        R0, R1 = marks[ref][0] - 60, marks[ref][-1] + 60
+    elif ref is None:
         return None
-    R0, R1 = good[ref][0] - 60, good[ref][1] + 60
+    else:
+        R0, R1 = good[ref][0] - 60, good[ref][1] + 60
     Z = {w: _z(s, sig) for w, (s, sig) in S.items()}
     tmpl = Z[ref][R0:R1]
     maps = {}
@@ -384,15 +393,23 @@ def fit_ruler(S: Dict[str, Tuple[np.ndarray, float]], F=None):
         s, sig = S[w]
         lo, hi = (int(v) for v in m.inverse([R0, R1]))
         own[w] = main_bands(s, sig, max(lo, 0), min(hi, len(s) - 1))
+    for w, q in marks.items():
+        own[w] = list(q)
+        if w not in maps:                   # the coarse fit missed it: its marks place it
+            maps[w] = Mapping(np.array([q[0], q[-1]], float),
+                              np.array([marks[ref][0], marks[ref][-1]], float))
     counts = [len(v) for v in own.values() if len(v) >= 2]
     if not counts:
         return None
-    k = int(np.bincount(counts).argmax())
-    full = [w for w, v in own.items() if len(v) == k]
+    k = len(next(iter(marks.values()))) if marks else int(np.bincount(counts).argmax())
+    full = [w for w in marks] if marks else [w for w, v in own.items() if len(v) == k]
     bands = [float(np.median([maps[w]([own[w][i]])[0] for w in full])) for i in range(k)]
     fine = {}
     for w, m in maps.items():
         xs = own[w]
+        if w in marks:
+            fine[w] = Mapping(np.array(marks[w], float), np.array(bands))
+            continue
         if len(xs) == k:
             pairs = list(zip(xs, bands))
         else:                       # a band missing or one extra: nearest by order
@@ -476,7 +493,9 @@ def block_areas(f, xs: List[Optional[int]]) -> List[float]:
 # --------------------------------------------------------------------------- #
 # the plate
 # --------------------------------------------------------------------------- #
-def plate_model(T, channels=None) -> Optional[PlateModel]:
+def plate_model(T, channels=None, marks=None) -> Optional[PlateModel]:
+    """*marks*: the operator's standard marks ({well: band scans}), see
+    fit_ruler."""
     E.prepare_run(T)
     st = next(iter(T.values()))["_st"]
     chs0 = list(channels) if channels else is_channels(T)
@@ -490,12 +509,15 @@ def plate_model(T, channels=None) -> Optional[PlateModel]:
         f = sample_trace(t, chs, st["bleed_in"])
         F[w] = (f, sg.noise_sigma(f))
         t["_f"], t["_s"] = f, s
-    ruler = fit_ruler(S, F)
+    ruler = fit_ruler(S, F, marks)
     if ruler is None:
         return None
     R0, R1 = ruler["region"]
     maps = ruler["maps"]
     pm = PlateModel(is_channels=chs, region=(R0, R1), bands=ruler["bands"], dye_shift=0.0, maps=maps)
+    used = sorted(w for w in (marks or {}) if w in T)
+    if used:
+        pm.notes.append(f"ruler from your standard marks in {len(used)} wells ({', '.join(used)})")
     # sample peaks in template coordinates
     raw = {}
     for w, m in maps.items():
@@ -810,7 +832,13 @@ def score_run(folder, channels="card") -> Tuple[Optional[PlateModel], Dict[str, 
             T = E.load_run(folder)
             return None, {w: dict(call="no call", reason=why, engine=ENGINE_VERSION) for w in T}
     T = E.load_run(folder)
+    import std_marks
+    marks = std_marks.ruler_bands(folder)
     pm = plate_model(T, channels)
+    if marks and pm is not None and not ruler_failed(pm):    # as review_run
+        pm_m = plate_model(T, channels, marks=marks)
+        if pm_m is not None and not ruler_failed(pm_m):
+            pm = pm_m
     if pm is None:
         return None, {w: dict(call="no call", reason="no internal standard found", engine=ENGINE_VERSION)
                       for w in T}
@@ -949,7 +977,17 @@ def _review_run(folder, channels="card", T=None):
     T = E.load_run(folder) if T is None else T
     if len(T) < 12:
         return None, {}, "too few wells"
+    import std_marks
+    marks = std_marks.ruler_bands(folder)
     pm = plate_model(T, channels)
+    # the plate ruler or pattern mode is chosen as without marks (a marked
+    # ruler on a standard made from a mutant sample fits, but its plate-wide
+    # dye offset misreads the compressed edge capillaries: MIT149 P1F14
+    # columns 11-12); when the ruler is chosen, the marks lead it
+    if marks and pm is not None and not ruler_failed(pm):
+        pm_m = plate_model(T, channels, marks=marks)
+        if pm_m is not None and not ruler_failed(pm_m):
+            pm = pm_m
     if pm is None or ruler_failed(pm):
         import ctce_pattern as P
         pp, data = P.plate_model(T, channels, wt=P.wt_choice(folder), marks=P.marked_bands(folder))

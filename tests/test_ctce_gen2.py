@@ -189,3 +189,43 @@ def test_std_in_the_run_name_overrides_a_missed_standard(monkeypatch):
     assert G.standard_from_card("Testis5_3D_S1_P2F1_140115Run01")[0] is None
     monkeypatch.setattr(OC, "load", lambda folder, recompute=False: {"measured": {"laser": "blue only"}})
     assert G.standard_from_card("X_STD_Run01")[0] is None        # no green laser: nothing to see
+
+
+def test_the_operators_marks_lead_the_ruler():
+    """A tall primer/ssDNA cluster ahead of the standard misleads the ruler
+    (one band lost); eight wells' marked bands put all four in every well."""
+    rng = np.random.default_rng(3)
+    T, truth = {}, {}
+    x = np.arange(N, dtype=float)
+    for i in range(96):
+        w = f"{'ABCDEFGH'[i // 12]}{i % 12 + 1:02d}"
+        b = rng.uniform(0.94, 1.08)
+        c = rng.uniform(-60, 60) + 2200 * (1 - b)
+        t = _well(GENOTYPES[["wt", "het", "low"][i % 3]], rng, b, c)
+        dec = sum(_g(x, c + b * u, 6000, 4) for u in (1700, 1730, 1760, 1790, 1820, 1850))
+        t["A"][:, 2] += dec
+        t["A"][:, 3] += 0.5 * dec
+        T[w] = t
+        truth[w] = [int(round(c + b * u)) for u in BANDS]
+
+    def right(pm):
+        return sum(len(pm.bands) == 4 and np.allclose(m.inverse(pm.bands), truth[w], atol=4)
+                   for w, m in pm.maps.items())
+    plain = G.plate_model({w: dict(t) for w, t in T.items()}, [3, 4])
+    marks = {w: truth[w] for w in list(T)[:8]}
+    pm = G.plate_model({w: dict(t) for w, t in T.items()}, [3, 4], marks=marks)
+    assert right(plain) == 0 and len(plain.bands) == 3
+    assert len(pm.bands) == 4 and right(pm) >= 94
+    assert pm.dye_shift == pytest.approx(DYE, abs=2.5)
+    assert any("from your standard marks in 8 wells" in n for n in pm.notes)
+
+
+def test_ruler_marks_leave_out_ladder_bands(tmp_path, monkeypatch):
+    import mark_library, std_marks
+    monkeypatch.setattr(mark_library, "LIBRARY_DIR", tmp_path)
+    mark_library.save_run("R", {
+        "A01": {"std": [[2200, "S1"], [2260, "S2"], [2440, "S3"], [2550, "S4"]]},
+        "A02": {"std": [[2205, ""], [2266, ""], [2446, ""], [2557, ""]]},
+        "A03": {"std": [[1500, "100"], [1800, "150"]]},
+        "A04": {"std": [[2210, "S1"], [2270, "S2"]]}})
+    assert std_marks.ruler_bands("R") == {"A01": (2200, 2260, 2440, 2550), "A02": (2205, 2266, 2446, 2557)}
