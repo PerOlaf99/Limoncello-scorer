@@ -2,8 +2,8 @@
 
 ## 2026-12-18: where to pick up (standard marks everywhere; multi-allele standards)
 
-Branch **`ctce-engine-optics`**, everything pushed (last code commit `7e66c2f`).
-Full suite: 694 passed, 5 skipped (`xvfb-run -a .venv/bin/python -m pytest -q`).
+Branch **`ctce-engine-optics`**, everything pushed (last code commit `441eeba`).
+Full suite: 700 passed, 5 skipped (`xvfb-run -a .venv/bin/python -m pytest -q`).
 SNP benchmark unchanged: 1,079/1,138 calls (94.8 %), 963/1,111 placements
 (`python tools/genotyping_qc/benchmark_snp.py --placement`, needs the OY disk
 78B0C7DE1FA7081C).
@@ -106,6 +106,41 @@ homoduplexes, four heteroduplexes (F10 shows nine peaks).
   mtDNA SNP against a nuclear variant at 19 or 20 copies); the ratio should
   hold until the nuclear copies run out (qPCR fails this). Not calibration
   data for the floor; a possible project of its own.
+
+### Done: CTCE review, Add / edit peaks (`441eeba`)
+- Button "+ Add / edit peaks" (key A): correction mode starts from the
+  well's peaks as they stand (the operator's earlier correction, else the
+  engine's), names kept (`_current_peaks`: species index, "V4:homo", -2/-3);
+  add, right-click rename/remove, Enter saves as corrected. Wrong (W) still
+  starts empty. Tried on MIT149 F10 in a real window under xvfb.
+- Cosmetic: a peak left to the engine can be worded differently after
+  editing ("novel @0.40" vs "novel S3+0.78": ruler place vs distance from a
+  band); the same peak.
+
+### Next: reproducibility and peak movement on MIT149 (Per's idea)
+The same LCM spots of MIT149 were run three times for P1F14:
+
+| Run | Folder (NVMe Disk) | Cycling | Standard |
+|---|---|---|---|
+| `030419_MIT149_P1F14_96spots_LCMRun01` | `MIT/` | (51-48 °C) x 20 | none |
+| `290519_MIT149_P1F14_STDRun01` | `2019-2023/280519_181119/` | (52-49 °C) x 20 | standard 1 |
+| `070619_MIT149_P1F14_STDRun01` | `MIT/` | (52-49 °C) x 20 | standard 2 (the three-allele one marked today) |
+
+(Temperatures and which standard is which are Per's word; the run logs do
+not record them.) P1F16 and P1F17 have the same sets (`030419_*_LCM`, and
+`280519_MIT149_P1F16_STD`, `290518_MIT149_P1F17_STD` (sic, 2018 in the
+name), `070619_MIT149_P1F16_STD`, `310519_MIT149_P1F17_STD`).
+What they can give:
+- reproducibility: each spot's call and mutant fraction across the runs
+  (same DNA, same well);
+- peak movement: how far each duplex (and each variant of the list) moves
+  with the cycling temperature (51-48 vs 52-49) and with the standard --
+  the places on the standard's ruler should hold between the two STD runs
+  if the ruler is right, and the variant list's places should carry over;
+- a test of the variant list per fragment: variants named on 070619
+  should be found on 290519 without naming them again.
+The run without a standard needs gen-1 (no ruler) or its peaks matched to
+the STD runs well by well.
 
 ### Waiting on Per
 - Mark MIT149's seven standard peaks along row A with roles
