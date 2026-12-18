@@ -18,16 +18,12 @@ that can be saved as CSV, Excel (.xlsx) or JSON — readable in Excel and usable
 as ML training input.  For positions showing two peaks, the mutant (variant)
 fraction is computed as small / (small + large).
 
-The recognition logic lives in ``PeakPicker`` (headless, reusable from the main
-window for batch picking); ``GenotypingEditor`` is the Tk widget that edits one
-trace and ``GenotypingDialog`` the standalone Toplevel wrapper kept for
-scripts/tests.
+The recognition logic lives in ``PeakPicker`` (headless; the main window's
+Manual genotyping mode drives it).
 """
 import csv
 import json
-import tkinter as tk
 from itertools import combinations
-from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 
 import numpy as np
@@ -36,12 +32,6 @@ import numpy as np
 # with whichever exists, so this works on the whole supported range (>=1.20)
 # instead of crashing on a fresh install that resolved numpy 2.x.
 _trapz = getattr(np, "trapezoid", None) or getattr(np, "trapz")
-
-import matplotlib
-
-matplotlib.use("TkAgg")
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
-from matplotlib.figure import Figure
 
 from analyzer_core import acgt_index_for_channel, load_trace
 
@@ -2871,8 +2861,22 @@ class PeakPicker:
         n_hom = 1 if n == 3 else min(n, 2)
         return (["HOM1", "HOM2"][:n_hom] + ["HET1", "HET2"][:n - n_hom])
 
-    def _standard_mains(self, limit=4):
-        """The picked mains of the last-picked channel, in scan order.
+    def _std_col(self, col=None):
+        """The channel (acgt column) the standard is read from: *col* (the
+        standard channel of Channel roles) when peaks are picked on it, else
+        the channel of the last pick.  Not the last pick alone: picking the
+        standard on Ch3 and then one sample peak on Ch2 made the sample's
+        peaks the standard."""
+        mains = [r for r in self.records if r["kind"] == "main"]
+        if not mains:
+            return None
+        if col is not None and any(m["col"] == col for m in mains):
+            return col
+        return mains[-1]["col"]
+
+    def _standard_mains(self, limit=4, col=None):
+        """The picked mains of the standard's channel (see ``_std_col``), in
+        scan order.
 
         The internal standard's four duplexes are one fragment separated by
         cycling temperature, so they span many repeats of the migration axis —
@@ -2881,8 +2885,8 @@ class PeakPicker:
         mains = [r for r in self.records if r["kind"] == "main"]
         if not mains:
             raise ValueError("Pick the standard main peaks first.")
-        last_col = mains[-1]["col"]
-        col_mains = sorted((m for m in mains if m["col"] == last_col),
+        std_col = self._std_col(col)
+        col_mains = sorted((m for m in mains if m["col"] == std_col),
                            key=lambda m: m["scan"])
         if len(col_mains) < 2:
             raise ValueError("Need ≥ 2 standard main peaks on the same channel.")
@@ -2941,17 +2945,25 @@ class PeakPicker:
         self.std_auto = None
         return "Ladder bands set: " + ", ".join(f"{n} bp@{x}" for x, n in self.std)
 
-    def standard_peak_count(self):
-        """How many mains are picked on the last-picked channel."""
-        mains = [r for r in self.records if r["kind"] == "main"]
-        return len([m for m in mains if m["col"] == mains[-1]["col"]]) if mains else 0
+    def standard_peak_count(self, col=None):
+        """How many mains are picked on the standard's channel."""
+        std_col = self._std_col(col)
+        return sum(r["kind"] == "main" and r["col"] == std_col for r in self.records)
 
-    def mark_std(self, length_bp=None, roles=None):
+    def default_roles(self, col=None):
+        """The roles an ordinary CTCE standard of this many peaks has, as
+        H / X letters (H H X X for four): the starting text of the role
+        dialog."""
+        names = self._duplex_names(self.standard_peak_count(col))
+        return ["H" if n.startswith("HOM") else "X" for n in names]
+
+    def mark_std(self, length_bp=None, roles=None, col=None):
         """Tag the standard mains (scan order) as the four CTCE duplexes:
         HOM1, HOM2 (homoduplexes, one rs SNP base apart), HET1, HET2
         (heteroduplexes, one mismatch base from Watson/Crick re-annealing).
         All four are the same fragment, so a shared length (bp) is optional.
-        The standard channel is the one of the last main you picked.
+        The standard channel is *col* (acgt column) when peaks are picked on
+        it, else the one of the last main you picked.
 
         *roles* (["HOM", "HET", ...], one per picked main in scan order): a
         standard of more alleles -- up to nine peaks, named HOM1, HOM2, ...
@@ -2960,7 +2972,7 @@ class PeakPicker:
 
         Raises ValueError with a plain-language reason, or returns a message."""
         if roles:
-            col_mains = self._standard_mains(limit=9)
+            col_mains = self._standard_mains(limit=9, col=col)
             roles = [str(r).upper() for r in roles]
             if len(roles) != len(col_mains):
                 raise ValueError(f"{len(col_mains)} standard peaks picked but {len(roles)} roles given.")
@@ -2972,7 +2984,7 @@ class PeakPicker:
                 k[r] += 1
                 names.append(f"{r}{k[r]}")
         else:
-            col_mains = self._standard_mains()
+            col_mains = self._standard_mains(col=col)
             names = self._duplex_names(len(col_mains))
         self.std = [(m["scan"], n) for m, n in zip(col_mains, names)]
         self.length_bp = length_bp
@@ -3522,341 +3534,3 @@ class DragAreaPicker:
             ax.annotate(label, (xs[k], y[xs[k]]), textcoords="offset points",
                         xytext=(0, 5), ha="center", fontsize=6,
                         color=color, zorder=5)
-
-
-class GenotypingEditor(ttk.Frame):
-    """Click-to-pick peak editor. Usable as a standalone Toplevel widget pack
-    (GenotypingDialog wraps it); channels can be switched off one at a time.
-    The recognition engine is a PeakPicker, so the editor and the main window
-    share exactly the same picking behaviour."""
-
-    def __init__(self, master, path, colors=None, base_order=None,
-                 theme_mode="base", show=None, on_exit=None):
-        super().__init__(master)
-        self.show = show or (lambda col: True)
-        self.path = Path(path)
-        self.colors = dict(colors or {"A": "#00AA00", "C": "#0000DD",
-                                      "G": "#111111", "T": "#DD0000"})
-        self.base_order = (base_order or "ACTG").upper()
-        self.theme_mode = theme_mode
-        self.on_exit = on_exit
-
-        try:
-            self.doc = load_trace(self.path, base_order=self.base_order)
-        except Exception as e:
-            raise ValueError(f"Could not load trace: {e}")
-
-        self.finder = tk.StringVar(value=dict(PEAK_FINDERS)["best"])
-        self.pk = PeakPicker(self.doc, self.path, colors=self.colors,
-                             base_order=self.base_order,
-                             theme_mode=self.theme_mode, show=self.show,
-                             include_sh=self.include_sh.get(),
-                             show_d2=self.show_d2.get())
-
-        self._build()
-        self.redraw()
-
-    def __getattr__(self, name):
-        pk = self.__dict__.get("pk")
-        if pk is not None:
-            return getattr(pk, name)
-        raise AttributeError(name)
-
-    @property
-    def records(self):
-        return self.pk.records
-
-    # ------------------------------------------------------------------ UI
-    def _build(self):
-        pane = ttk.Panedwindow(self, orient=tk.HORIZONTAL)
-        pane.pack(fill=tk.BOTH, expand=True)
-
-        left = ttk.Frame(pane)
-        pane.add(left, weight=3)
-        self.fig = Figure(figsize=(9, 5.5), dpi=100, facecolor="#FFFFFF")
-        self.fig.patch.set_facecolor("#FFFFFF")
-        self.canvas = FigureCanvasTkAgg(self.fig, master=left)
-        self.canvas.draw()
-        self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
-        self.toolbar = NavigationToolbar2Tk(self.canvas, window=left)
-        self.toolbar.update()
-        self.canvas.mpl_connect("button_press_event", self._on_click)
-
-        right = ttk.Frame(pane, width=360)
-        pane.add(right, weight=1)
-        info = ttk.LabelFrame(right, text="Run", padding=6)
-        info.pack(fill=tk.X, padx=4, pady=4)
-        ttk.Label(info, text=str(self.path), wraplength=330, justify=tk.LEFT).pack(anchor=tk.W)
-        sub = (f"{self.doc.n_scans} scans, {self.doc.source.lower()} "
-               f"· base order {self.doc.base_order}"
-               + (f" · called {len(self.doc.sequence)} bp"
-                  if self.doc.sequence else " · not called"))
-        ttk.Label(info, text=sub, foreground="#555").pack(anchor=tk.W)
-
-        det = ttk.LabelFrame(right, text="Peak recognition", padding=6)
-        det.pack(fill=tk.X, padx=4, pady=4)
-        self.finder.trace_add("write", lambda *a: self._sync_opts(redraw=False))
-        ttk.Label(det, text="Algorithm").pack(anchor=tk.W)
-        ttk.Combobox(det, textvariable=self.finder, state="readonly",
-                     values=[v for _, v in PEAK_FINDERS], width=30).pack(anchor=tk.W)
-        self.include_sh = tk.BooleanVar(value=True)
-        ttk.Checkbutton(det, text="Add +A (A-addition) peak",
-                        variable=self.include_sh,
-                        command=self._sync_opts).pack(anchor=tk.W)
-        self.show_d2 = tk.BooleanVar(value=True)
-        ttk.Checkbutton(det, text="Mark start/end from the 2nd derivative",
-                        variable=self.show_d2,
-                        command=self._sync_opts).pack(anchor=tk.W)
-        self.het_label = ttk.Label(det, text="Click a peak (or near it) to pick it.",
-                                   foreground="#0F3A6E", wraplength=320, justify=tk.LEFT)
-        self.het_label.pack(anchor=tk.W, pady=(4, 0))
-
-        std = ttk.LabelFrame(right, text="Internal standard (CTCE duplex pattern)",
-                             padding=6)
-        std.pack(fill=tk.X, padx=4, pady=4)
-        fw = 330
-        ttk.Label(std, text="The four standard peaks are the SAME fragment (same bp),\n"
-                            "separated by CTCE according to sequence:\n"
-                            "peaks 1-2 = the two homoduplexes (they differ by the single\n"
-                            "SNP base of the rs number); peaks 3-4 = the two heteroduplexes\n"
-                            "made in the PCR by Watson/Crick re-annealing (one mismatch base).",
-                  justify=tk.LEFT, foreground="#555", wraplength=fw).pack(anchor=tk.W, pady=(0, 4))
-        sz = ttk.Frame(std)
-        sz.pack(fill=tk.X)
-        ttk.Label(sz, text="Fragment length (bp)").pack(side=tk.LEFT)
-        self.len_entry = ttk.Entry(sz, width=8, justify=tk.RIGHT)
-        self.len_entry.pack(side=tk.LEFT, padx=4)
-        ttk.Label(sz, text="optional — same for all four",
-                  foreground="#888").pack(side=tk.LEFT)
-        sbtn = ttk.Frame(std)
-        sbtn.pack(fill=tk.X, pady=(4, 0))
-        ttk.Button(sbtn, text="Mark picked peaks as standard",
-                   command=self._mark_std).pack(side=tk.LEFT)
-        ttk.Button(sbtn, text="Clear", command=self._clear_std).pack(side=tk.LEFT, padx=4)
-        ttk.Label(std, text="The four first main peaks (scan order) are tagged\n"
-                            "HOM1, HOM2 (homoduplexes) then HET1, HET2 (heteroduplexes).",
-                  foreground="#777", wraplength=fw, justify=tk.LEFT).pack(anchor=tk.W, pady=(4, 0))
-        self.std_lbl = ttk.Label(std, text="No standard set.",
-                                 foreground="#555", wraplength=fw, justify=tk.LEFT)
-        self.std_lbl.pack(anchor=tk.W, pady=(4, 0))
-
-        bars = ttk.Frame(right)
-        bars.pack(fill=tk.X, padx=4, pady=2)
-        ttk.Button(bars, text="Undo last",
-                   command=self._undo_last).pack(side=tk.LEFT)
-        ttk.Button(bars, text="Clear all",
-                   command=self._clear_all).pack(side=tk.LEFT, padx=4)
-
-        tblf = ttk.LabelFrame(right, text="Picked peaks",
-                              padding=4)
-        tblf.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
-        cols = ("#", "scan", "duplex", "ch", "kind", "height V", "area V·sc", "frac")
-        self.tree = ttk.Treeview(tblf, columns=cols, show="headings", height=12)
-        widths = {"#": 34, "scan": 54, "duplex": 58, "ch": 40, "kind": 66,
-                  "height V": 70, "area V·sc": 78, "frac": 50}
-        for c in cols:
-            self.tree.heading(c, text=c)
-            self.tree.column(c, width=widths[c], anchor="e" if c not in ("#", "kind") else "w",
-                             stretch=(c in ("scan", "kind")))
-        vs = ttk.Scrollbar(tblf, orient=tk.VERTICAL, command=self.tree.yview)
-        self.tree.configure(yscrollcommand=vs.set)
-        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        vs.pack(side=tk.RIGHT, fill=tk.Y)
-
-        http_bar = ttk.Frame(right)
-        http_bar.pack(fill=tk.X, padx=4, pady=4)
-        ttk.Button(http_bar, text="Save table…", command=self._save).pack(side=tk.LEFT)
-        ttk.Button(http_bar, text="Close / back to viewer",
-                   command=self._request_close).pack(side=tk.RIGHT)
-
-        self.frac_var = tk.StringVar(value="No positions with two peaks yet.")
-        fout = ttk.Label(right, textvariable=self.frac_var,
-                         foreground="#555", wraplength=340, justify=tk.LEFT)
-        fout.pack(fill=tk.X, padx=4, pady=(0, 6))
-
-    # ------------------------------------------------------------- picking
-    def _on_click(self, event):
-        if event.xdata is None or event.inaxes is None:
-            return
-        if self.toolbar.mode != "":
-            return
-        self._pick_peak(int(round(event.xdata)), vol=event.ydata)
-
-    def _pick_peak(self, scan, vol=None):
-        rec = self.pk.pick(scan, vol=vol)
-        if rec is None:
-            if self.pk._reject == "area":
-                self._status("That area is already picked — undo it first to "
-                             "pick it again.")
-            else:
-                self._status("No peak found near that scan — try again closer "
-                             "to a hump.")
-            return
-        self._status(f"Peak at scan {rec['scan']} · {rec['base']}"
-                     f" height {rec['height']:.3f} V, area {rec['area']:.2f} V·scan")
-        self.redraw()
-        self._sync_table()
-
-    def _sync_opts(self, redraw=True):
-        self.pk.include_sh = bool(self.include_sh.get())
-        self.pk.show_d2 = bool(self.show_d2.get())
-        self.pk.finder = self.finder.get()
-        if redraw:
-            self.redraw()
-            self._sync_table()
-
-    def _request_close(self):
-        """Leave peak picking: back to the main viewer when embedded."""
-        if self.on_exit is not None:
-            self.on_exit()
-        else:
-            self.destroy()
-
-    def _close(self):
-        self._request_close()
-
-    def _status(self, msg):
-        self.het_label.config(text=msg)
-
-    # ------------------------------------- internal-standard CTCE duplexes
-    def _mark_std(self):
-        try:
-            val = float(self.len_entry.get())
-        except ValueError:
-            val = None
-        try:
-            msg = self.pk.mark_std(val)
-        except ValueError as e:
-            self.std_lbl.config(text=str(e), foreground="#A33")
-            return
-        self.std_lbl.config(text=msg, foreground="#555")
-        self._sync_table()
-
-    def _clear_std(self):
-        self.pk.clear_std()
-        self.std_lbl.config(text="No standard set.", foreground="#555")
-        self._sync_table()
-
-    # ---------------------------------------------------------------- view
-    def redraw(self):
-        self.fig.clear()
-        ax = self.fig.add_subplot(111)
-        n = self.doc.acgt.shape[0]
-        x = np.arange(n)
-        for col, color in self.pk.col_color.items():
-            if not self.show(col):
-                continue
-            ax.plot(x, self.doc.acgt[:, col], color=color, lw=0.7,
-                    label=f"Ch{col + 1} {CHANNEL_ORDER[col]}")
-        # base letters of an existing call, faint, for orientation
-        if self.doc.sequence and self.doc.peak_positions:
-            seq = self.doc.sequence
-            pos = np.asarray(self.doc.peak_positions, dtype=int)
-            top = float(np.nanmax(self.doc.acgt))
-            for pi, b in enumerate(seq):
-                if pi >= len(pos) or b not in CHANNEL_ORDER:
-                    continue
-                if not self.show(CHANNEL_ORDER.index(b)):
-                    continue
-                ax.text(pos[pi], top * 1.01, b, ha="center", va="bottom",
-                        fontsize=5, color=self.colors.get(b, "#444"), alpha=0.85, zorder=2)
-        self.pk.plot_overlay(ax)
-        ax.set_xlim(0, n)
-        ax.set_ylim(0, float(np.nanmax(self.doc.acgt)) * 1.08 or 1.0)
-        ax.set_xlabel("scan")
-        ax.set_ylabel("V")
-        ax.set_title(f"{self.path.name} — click to pick a peak", fontsize=9)
-        ax.grid(True, alpha=0.15)
-        ax.legend(loc="upper right", fontsize=7, ncol=2, framealpha=0.6)
-        self.fig.tight_layout()
-        self.canvas.draw_idle()
-        self._sync_fractions()
-
-    def _sync_fractions(self):
-        lines = []
-        for cl in self.pk.clusters():
-            if len(cl) >= 2 and sum(m["area"] for m in cl) > 0:
-                areas = sorted(m["area"] for m in cl)
-                frac = areas[0] / sum(areas)
-                chans = "+".join(sorted(m["base"] for m in cl))
-                lines.append(f"scan {cl[0]['scan']}  {chans}:  "
-                             f"variant {frac:.3f}")
-        self.frac_var.set("\n".join(lines) if lines
-                          else "No position with two peaks yet (mutant "
-                               "fraction appears here).")
-
-    # ---------------------------------------------------------------- table
-    def _sync_table(self):
-        self.tree.delete(*self.tree.get_children())
-        for i, r in enumerate(self.records, 1):
-            fr = self._clust_frac(r) if r["kind"] == "main" else ""
-            self.tree.insert("", tk.END, values=(
-                i, r["scan"], self._duplex_of(r), r["base"], r["kind"],
-                f"{r['height']:.3f}", f"{r['area']:.1f}",
-                f"{fr:.3f}" if fr else ""))
-
-    def _undo_last(self):
-        if not self.pk.undo_last():
-            return
-        self.redraw()
-        self._sync_table()
-        self._status("Removed last picked peak.")
-
-    def _clear_all(self):
-        self.pk.clear_all()
-        self.redraw()
-        self._sync_table()
-        self._status("Table cleared.")
-
-    # -------------------------------------------------------------- export
-    def _save(self):
-        if not self.records:
-            messagebox.showinfo("Save table", "Pick some peaks first.", parent=self)
-            return
-        types = [("CSV (Excel-compatible)", "*.csv"), ("JSON (ML)", "*.json")]
-        try:
-            import openpyxl  # noqa: F401
-            types.insert(1, ("Excel workbook (.xlsx)", "*.xlsx"))
-        except ImportError:
-            pass
-        path = filedialog.asksaveasfilename(parent=self, defaultextension=".csv",
-                                            filetypes=types)
-        if not path:
-            return
-        rows = self.pk.export_rows()
-        try:
-            save_table(path, rows)
-        except Exception as e:
-            messagebox.showerror("Save table", f"Could not write file:\n{e}", parent=self)
-            return
-        self._status(f"Saved {len(rows)} peak rows to {path}")
-
-
-class GenotypingDialog(tk.Toplevel):
-    """Standalone window wrapping a GenotypingEditor (kept for scripts/tests;
-    the app picks peaks directly in the main window instead, batching several
-    samples at a time)."""
-
-    def __init__(self, parent, path, colors=None, base_order=None,
-                 theme_mode="base"):
-        super().__init__(parent)
-        self.title("Manual genotyping — " + Path(path).name)
-        self.geometry("1080x680")
-        try:
-            ed = GenotypingEditor(self, path, colors=colors, base_order=base_order,
-                                  theme_mode=theme_mode)
-        except Exception as e:
-            messagebox.showerror("Genotyping", f"Could not load trace:\n{e}",
-                                 parent=self)
-            self.destroy()
-            return
-        self._editor = ed
-        ed.pack(fill=tk.BOTH, expand=True)
-        self.bind("<Control-z>", lambda e: self._editor._undo_last())
-        self.bind("<Control-Z>", lambda e: self._editor._undo_last())
-
-    def __getattr__(self, name):
-        ed = self.__dict__.get("_editor")
-        if ed is None:
-            raise AttributeError(name)
-        return getattr(ed, name)

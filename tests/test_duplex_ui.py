@@ -1,6 +1,7 @@
 """The Tag-duplex menu item end to end: MF has to reach the status bar, the
 MF column of the pick table and the saved CSV, through the real app, on a real
 well.  Skips where there is no display to put a window on."""
+import tkinter.filedialog
 import csv
 import os
 from pathlib import Path
@@ -97,7 +98,7 @@ def test_mf_column_of_the_pick_table(app):
 def test_mf_reaches_the_saved_csv(app, tmp_path, monkeypatch):
     _tag_one_position(app)
     out = tmp_path / "peaks.csv"
-    monkeypatch.setattr(genotyping.filedialog, "asksaveasfilename",
+    monkeypatch.setattr(tkinter.filedialog, "asksaveasfilename",
                         lambda *a, **k: str(out))
     app._gen_save()
     with open(out, newline="") as f:

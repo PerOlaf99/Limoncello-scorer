@@ -97,18 +97,3 @@ def fingerprint_run(folder, n_wells: int = 32, start: int = 0) -> Dict[str, Any]
 # Reference FAM fingerprints (row 2) of the optics found on the NVMe disk;
 # filled in from docs/optics_fingerprint_survey.py.
 REFERENCE: Dict[str, Dict[str, float]] = {}
-
-
-def nearest_reference(fp: Dict[str, Any]) -> Optional[tuple]:
-    """(name, distance in log10 units) of the stock filter set whose FAM
-    fingerprint is closest; None when row 2 was not measured."""
-    keys = ("2>1", "2>3", "2>4")
-    if any(fp.get(k) is None for k in keys):
-        return None
-    v = np.log10(np.maximum([fp[k] for k in keys], 1e-3))
-    best = None
-    for name, ref in REFERENCE.items():
-        d = float(np.sqrt(np.mean((v - np.log10([ref[k] for k in keys])) ** 2)))
-        if best is None or d < best[1]:
-            best = (name, round(d, 3))
-    return best

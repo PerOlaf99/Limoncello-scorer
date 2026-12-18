@@ -98,10 +98,6 @@ def peak_area(row) -> float:
     return _pick(row, _AREA_KEYS)
 
 
-def peak_height(row) -> float:
-    return _pick(row, _HEIGHT_KEYS)
-
-
 def _norm_key(row) -> tuple:
     return (str(row.get("file", "")), str(row.get("well", "")),
             int(_num(row.get("channel"), 0)))

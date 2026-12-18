@@ -268,12 +268,6 @@ def _coarse(zw, ref, R0):
     return best
 
 
-def _snap(s, x, r=None):
-    r = SNAP if r is None else r
-    lo, hi = max(0, int(round(x)) - r), min(len(s), int(round(x)) + r + 1)
-    return lo + int(np.argmax(s[lo:hi])) if hi > lo else int(round(x))
-
-
 def main_bands(s, sig, lo, hi) -> List[int]:
     """A well's standard bands between *lo* and *hi*: peaks clear of the noise
     and at least MIN_BAND_REL of the tallest, a stutter satellite (STUTTER

@@ -1287,12 +1287,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         genotyping_m.add_separator()
         genotyping_m.add_command(label="Mark peaks as standard…",
                                  command=self._gen_mark_std)
-        genotyping_m.add_command(label="Mark peaks as standard, with roles (H/X)…",
-                                 command=lambda: self._gen_mark_std(ask_roles=True))
         genotyping_m.add_command(label="Mark standard in shown wells",
                                  command=self._gen_mark_std_batch)
-        genotyping_m.add_command(label="Mark peaks as ladder bands…",
-                                 command=self._gen_mark_ladder)
         genotyping_m.add_command(label="Show marked standard wells…",
                                  command=self.report_marked_wells)
         genotyping_m.add_separator()
@@ -1300,20 +1296,17 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                  command=self._gen_undo, accelerator="Ctrl+Z")
         genotyping_m.add_command(label="Clear picks / measurements in all wells…",
                                  command=lambda: self._gen_clear(confirm=True))
-        genotyping_m.add_command(label="Tag duplex species for MF…",
-                                 command=self._gen_mark_duplex)
         genotyping_m.add_command(label="Save peaks table…", command=self._gen_save,
                                  accelerator="Ctrl+S")
         genotyping_m.add_separator()
         genotyping_m.add_cascade(label="Picking options…", menu=self._build_picking_opts(genotyping_m))
-        genotyping_m.add_separator()
-        genotyping_m.add_command(label="Page forward",
-                                 command=lambda: self._page_by(1), accelerator="PgDn")
-        genotyping_m.add_command(label="Page backward",
-                                 command=lambda: self._page_by(-1), accelerator="PgUp")
-        genotyping_m.add_separator()
         genotyping_m.add_command(label="Exit peak picking",
                                  command=self.exit_genotyping_picking, accelerator="Esc")
+        genotyping_m.add_separator()
+        # the older hand route to a mutant fraction (the CTCE review does it
+        # for a whole plate)
+        genotyping_m.add_command(label="Tag duplex species for MF (hand picks)…",
+                                 command=self._gen_mark_duplex)
 
         auto_m = tk.Menu(self, tearoff=0)
         auto_m.add_command(label="Semi-automatic standard…",
@@ -1361,6 +1354,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         fragment_m = tk.Menu(self, tearoff=0)
         fragment_m.add_command(label="Size selected wells…",
                                command=self.size_selected_fragments)
+        fragment_m.add_command(label="Mark picked peaks as ladder bands…",
+                               command=self._gen_mark_ladder)
         fragment_m.add_command(label="Sized peaks table…", command=self.show_sizing_table)
         fragment_m.add_command(label="Save the last sizing table…",
                                command=self.save_last_sizing)
@@ -4344,7 +4339,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             marked, failed, pairs = [], [], []
             for pk in picked:
                 try:
-                    pk.mark_std()
+                    pk.mark_std(col=self._gen_std_col())
                     marked.append(pk.doc.well)
                     pairs.append((Path(pk.path), pk))
                 except ValueError as e:
@@ -4534,6 +4529,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.status_var.set(f"Exported {n} library rows to {path}")
         messagebox.showinfo("Export library (ML)", f"Wrote {n} rows to\n{path}")
 
+    def _gen_std_col(self):
+        """The acgt column of the standard channel set in Channel roles:
+        the standard is read from the picks there (see PeakPicker._std_col)."""
+        try:
+            return self._col_to_chan().get(int(self._auto_is_channel.get()) - 1)
+        except (TypeError, ValueError, tk.TclError):
+            return None
+
     def _gen_lock_col(self):
         """The locked acgt column for picking, or None to let the picker guess."""
         v = (self._gen_lock_var.get() or "any").strip()
@@ -4553,14 +4556,18 @@ class LimoncelloAnalyzerApp(tk.Tk):
         messagebox.showinfo(
             what,
             "Turn on Manual genotyping ▸ Manual peak picking… first.\n\n"
-            "Then click each of the four IS peaks on the standard channel,\n"
-            "then Manual genotyping ▸ Mark peaks as standard…")
+            + ("Then click the ladder's peaks on the ladder channel,\n"
+               "then Fragment analysis ▸ Mark picked peaks as ladder bands…"
+               if "ladder" in what.lower() else
+               "Then click the standard's peaks on the standard channel,\n"
+               "then Manual genotyping ▸ Mark peaks as standard…"))
         return False
 
-    def _gen_mark_std(self, ask_roles=False):
+    def _gen_mark_std(self, ask_roles=True):
         """Mark the standard in every well the operator picked peaks in.
-        *ask_roles*: ask the role of each peak (H/X) whatever their number --
-        a standard of three alleles marked on four peaks is H H H X.
+        The role of each peak (H/X) is asked in one dialog, filled in with
+        the run's roles or an ordinary standard's (*ask_roles* is kept for
+        old callers; the dialog always shows).
 
         Not just the last well clicked: picking four peaks on four wells and
         pressing this once has to mark four wells, otherwise the operator
@@ -4592,35 +4599,46 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if not targets:
             self.status_var.set("Select wells first.")
             return
-        roles = None
-        many = max((pk.standard_peak_count() for pk in targets), default=0)
-        # the run's standard already marked with roles in another well (one
-        # well is enough): the same number of peaks takes the same roles
+        col = self._gen_std_col()
+        many = max((pk.standard_peak_count(col) for pk in targets), default=0)
+        # one dialog, filled in: the roles already marked on this run when
+        # the number of peaks matches (one well with roles is enough), else
+        # an ordinary standard's (H H X X for four); Enter accepts, and only a
+        # standard like H H H X needs typing
         known = ()
         try:
             import std_marks
             known, _ = std_marks.pattern_bands(Path(targets[0].path).parent.name)
         except Exception:                                       # noqa: BLE001
             known = ()
-        if known and len(known) == many and not ask_roles:
-            roles = list(known)
-            self.status_var.set("Roles as already marked on this run: " +
-                                " ".join("H" if r == "HOM" else "X" for r in roles))
-        elif many > 4 or (ask_roles and many >= 2):
-            text = simpledialog.askstring(
-                "Internal standard",
-                f"{many} standard peaks picked.\n"
-                "Give the role of each peak in scan order: H for a homoduplex,\n"
-                "X for a heteroduplex (e.g. H H H X X X X for three alleles\n"
-                "whose standard shows four heteroduplexes).",
-                parent=self)
-            if text is None:
-                return
-            tok = [t for t in re.split(r"[\s,;]+", text.strip().upper()) if t]
-            if len(tok) == 1 and len(tok[0]) == many:
-                tok = list(tok[0])
-            roles = ["HOM" if t in ("H", "HOM", "HOMO") else "HET" if t in ("X", "HET", "HETERO") else t
-                     for t in tok]
+        first = next(pk for pk in targets if pk.standard_peak_count(col) == many)
+        plain = first.default_roles(col) if many <= 4 else []
+        start_roles = (["H" if r == "HOM" else "X" for r in known]
+                       if known and len(known) == many else plain)
+        where = (self._channel_label(int(self._auto_is_channel.get()))
+                 if col is not None and first._std_col(col) == col else "the channel of your last pick")
+        text = simpledialog.askstring(
+            "Internal standard",
+            f"{many} standard peaks picked on {where}.\n"
+            "Role of each peak in scan order: H homoduplex, X heteroduplex.\n"
+            "Enter keeps the roles shown; change them for a standard of more\n"
+            "alleles (e.g. H H H X X X X: three alleles, four heteroduplexes).",
+            initialvalue=" ".join(start_roles), parent=self)
+        if text is None:
+            return
+        tok = [t for t in re.split(r"[\s,;]+", text.strip().upper()) if t]
+        if len(tok) == 1 and len(tok[0]) == many:
+            tok = list(tok[0])
+        if not tok:
+            tok = list(start_roles)
+        if not tok:
+            messagebox.showwarning("Internal standard",
+                                   f"Give the role of each of the {many} peaks (H or X).")
+            return
+        roles = ["HOM" if t in ("H", "HOM", "HOMO") else "HET" if t in ("X", "HET", "HETERO") else t
+                 for t in tok]
+        if tok == plain and not (known and len(known) == many):
+            roles = None                  # an ordinary standard: its usual names (HOM1 HOM2 HET1 HET2)
         # no length asked: a CTCE standard's bands are one fragment (one
         # length) told apart by melting, and no engine reads a length --
         # lengths in bp are fragment sizing's, against a ladder
@@ -4628,7 +4646,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         done, failed, pairs = [], [], []
         for pk in targets:
             try:
-                pk.mark_std(length_bp, roles=roles if pk.standard_peak_count() == many else None)
+                pk.mark_std(length_bp, roles=roles if pk.standard_peak_count(col) == many else None,
+                            col=col)
             except ValueError as e:
                 failed.append(f"{pk.doc.well}: {e}")
                 continue

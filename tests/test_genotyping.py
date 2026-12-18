@@ -90,3 +90,24 @@ def test_export_rows_has_expected_columns():
     for key in ("file", "well", "scan", "channel", "base", "kind",
                 "height_V", "area_Vscan", "duplex", "fraction"):
         assert key in row
+
+
+def test_the_standard_is_read_from_the_standard_channel_not_the_last_pick():
+    """Picking the standard on one channel and then a sample peak on another
+    made the sample's peaks the standard."""
+    pk = _picker()
+    pk.records = [_rec(s, 2, gid=i) for i, s in enumerate((10, 30, 50, 70))]
+    pk.records += [_rec(40, 1, gid=9), _rec(60, 1, gid=10)]      # sample peaks, picked last
+    assert pk.standard_peak_count(col=2) == 4
+    assert pk.default_roles(col=2) == ["H", "H", "X", "X"]
+    pk.mark_std(col=2)
+    assert [x for x, _ in pk.std] == [10, 30, 50, 70]
+    # nothing on the standard channel: the last pick's channel, as before
+    pk.mark_std(col=3)
+    assert [x for x, _ in pk.std] == [40, 60]
+
+
+def test_default_roles_of_an_ordinary_standard():
+    pk = _picker()
+    pk.records = [_rec(s, 0, gid=i) for i, s in enumerate((10, 30, 50))]
+    assert pk.default_roles() == ["H", "X", "X"]                 # a homozygote's position

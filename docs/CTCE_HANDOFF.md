@@ -1,9 +1,61 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-18 evening: continuing from home
+
+Branch **`ctce-engine-optics`**, everything pushed. Full suite: 705 passed,
+5 skipped (`xvfb-run -a .venv/bin/python -m pytest -q -p no:cacheprovider`).
+
+**At home, to start:**
+```bash
+git clone https://github.com/PerOlaf99/Limoncello-scorer.git   # or, in an old clone:
+cd Limoncello-scorer && git fetch && git checkout ctce-engine-optics && git pull
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # + sudo apt install python3-tk
+.venv/bin/python sequence_analyzer.py
+```
+- `library/` (your marks and verdicts) is not in git: copy it from the work
+  PC (`~/Limoncello-scorer/library/`) to the same place at home, or the runs
+  open unmarked (MIT149 P1F14 then reads "Check: ... not marked").
+- The data is on the NVMe disk at work. For MIT149 at home take at least
+  `MIT/070619_MIT149_P1F14_STDRun01` (and for the repeat-run project
+  `MIT/030419_MIT149_P1F14_96spots_LCMRun01`,
+  `2019-2023/280519_181119/290519_MIT149_P1F14_STDRun01`).
+- The tests that need the disks skip without them (OY disk, NVMe paths).
+
+**Done this evening (`b6e7dc7` and the menu commit after it):**
+- Ready for testers: unmarked-plate check, "Quick start: CTCE review (for
+  testers)" in the manual (see below).
+- Mark peaks as standard asks **no length** any more (no engine read it).
+- **The standard comes from the standard channel** (Auto genotyping ▸ Channel
+  roles), not the channel of the last click: a sample peak picked last no
+  longer becomes the standard. With no picks on that channel, the last
+  click's channel as before (`PeakPicker._std_col`, `_gen_std_col`).
+- **One "Mark peaks as standard…"** (the "with roles (H/X)" entry is gone):
+  the role dialog always shows, filled in with the run's roles or an
+  ordinary standard's (`default_roles`: H H X X; H X X for three); Enter
+  accepts; an unchanged ordinary standard keeps its usual names.
+- **Menus:** "Mark picked peaks as ladder bands…" moved to Fragment
+  analysis; Page forward / backward dropped from Manual genotyping (View
+  and PgDn/PgUp have them); "Tag duplex species for MF (hand picks)…" moved
+  to the bottom.
+- **Dead code removed (~510 lines):** `GenotypingEditor` / `GenotypingDialog`
+  (old standalone picking window, with its length field) and nine uncalled
+  functions (`is_likely_trace_file`, `discover_rsd`, `_single_area`,
+  `species_bounds`, `ctce_gen2._snap`, `fragment_sizing._peak_areas`,
+  `nearest_reference`, `scorer.peak_height`); `genotyping.py` no longer
+  imports tkinter or matplotlib.
+
+**Proposed, not done (Per's choice):**
+- Auto genotyping menu: group into "SNP genotyping (nuclear)", "Mutations /
+  mtDNA (CTCE)" and "Older tools" sub-menus (nothing deleted).
+- Move `ctce_benchmark.py`, `ctce_marks_benchmark.py`,
+  `ctce_consensus_prototype.py` (paths to the work disk) to `tools/`.
+- Twelve functions used only by tests (`species_areas`, `plate_alleles`,
+  `co_migration_window`, ...): left in.
+
 ## 2026-12-18: where to pick up (standard marks everywhere; multi-allele standards)
 
-Branch **`ctce-engine-optics`** (last code commit `9b7f758`, plus the tester
-check below). Full suite: 702 passed, 5 skipped (`xvfb-run -a .venv/bin/python -m pytest -q`).
+Branch **`ctce-engine-optics`** (code commit `9b7f758`, plus the tester
+check below). Full suite then: 702 passed, 5 skipped.
 SNP benchmark unchanged: 1,079/1,138 calls (94.8 %), 963/1,111 placements
 (`python tools/genotyping_qc/benchmark_snp.py --placement`, needs the OY disk
 78B0C7DE1FA7081C).

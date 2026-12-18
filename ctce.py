@@ -909,12 +909,6 @@ def _back(ys: np.ndarray, c: int, stutter: float) -> int:
     return k
 
 
-def _single_area(ys: np.ndarray, c: int, stutter: float) -> float:
-    """Block area of one species on its own (hump-free trace, line baseline)."""
-    lo, hi = _front(ys, c), _back(ys, c, stutter)
-    return block_area(ys, lo, hi)
-
-
 def species_blocks(y: np.ndarray, mains: Sequence[int],
                    stutter: float = SPECIES_STUTTER) -> List[tuple]:
     """(start, stop, base at start, base at stop) of each species block.
@@ -967,12 +961,6 @@ def species_blocks(y: np.ndarray, mains: Sequence[int],
             out.append((bounds[j][0], bounds[j][1], line(bounds[j][0]), line(bounds[j][1])))
         k = g + 1
     return out
-
-
-def species_bounds(y: np.ndarray, mains: Sequence[int],
-                   stutter: float = SPECIES_STUTTER) -> List[List[int]]:
-    """[start, stop] of each species block (see species_blocks)."""
-    return [[lo, hi] for lo, hi, _a, _b in species_blocks(y, mains, stutter)]
 
 
 def stutter_of(ys: np.ndarray, h2: int, default: float = SPECIES_STUTTER) -> float:

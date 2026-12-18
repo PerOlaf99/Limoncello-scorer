@@ -632,29 +632,6 @@ def _isnum(token: str) -> bool:
 TEXT_IGNORE_STEMS = ("cderr", "totalerr", "rferr", "runerr", "matrixerr")
 
 
-def is_likely_trace_file(path: Path) -> bool:
-    """Light filter so logs/reports (CDErr.txt, TotalErr.txt, *_report.txt)
-    never pollute the file list. Known instrument log names are excluded
-    outright; any other text file must contain at least one all-numeric row
-    (the same rule the loader enforces on the full file)."""
-    ext = path.suffix.lower()
-    if ext not in {e.lower() for e in TEXT_EXTS}:
-        return True
-    if path.stem.lower().lstrip("_ ").startswith(TEXT_IGNORE_STEMS):
-        return False
-    try:
-        with open(path, "r", errors="ignore") as f:
-            for i, ln in enumerate(f):
-                if i > 255:
-                    break
-                toks = ln.replace(",", " ").split()
-                if toks and all(_isnum(t) for t in toks):
-                    return True
-            return False
-    except OSError:
-        return False
-
-
 def discover_files(folders: List[Path]) -> List[Path]:
     files: List[Path] = []
     for folder in folders:
@@ -698,24 +675,6 @@ def find_run_folders(root: Path, max_depth: int = 6) -> List[Path]:
                 walk(e, depth + 1)
 
     walk(root, 0)
-    return out
-
-
-def discover_rsd(folders: List[Path]) -> List[Path]:
-    """Legacy alias — RSD only."""
-    files: List[Path] = []
-    for folder in folders:
-        if not folder.is_dir():
-            continue
-        for ext in RFD_EXTS:
-            files.extend(sorted(folder.glob(f"*{ext}")))
-    seen = set()
-    out = []
-    for f in files:
-        k = str(f.resolve())
-        if k not in seen:
-            seen.add(k)
-            out.append(f)
     return out
 
 

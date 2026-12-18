@@ -1,5 +1,6 @@
 """The auto-genotyping GUI: the menu item, the channel-role check, the results
 table and the export.  Skips where there is no display to put a window on."""
+import tkinter.filedialog
 import csv
 import os
 from pathlib import Path
@@ -259,7 +260,7 @@ def test_export_writes_the_auto_rows(app, tmp_path, monkeypatch):
     app._auto_sample_channel.set(genotyping.DEFAULT_SAMPLE_CHANNEL)
     app.auto_genotype_wells()
     out = tmp_path / "auto.csv"
-    monkeypatch.setattr(genotyping.filedialog, "asksaveasfilename",
+    monkeypatch.setattr(tkinter.filedialog, "asksaveasfilename",
                         lambda *a, **k: str(out))
     app.auto_genotype_save()
     with open(out, newline="") as f:
@@ -763,3 +764,35 @@ def test_a_real_double_click_on_a_table_cell_opens_its_editor(app):
     assert app._auto_edit_win is not None, "a double-click on IS did nothing"
     assert len(app._auto_edit_win._is_vars) == 4
     app._auto_edit_close()
+
+
+def test_mark_standard_asks_roles_filled_in_and_skips_sample_picks(app, monkeypatch):
+    """One Mark peaks as standard: the role dialog comes filled in (H H X X),
+    Enter accepts; a sample peak picked last on another channel is not
+    taken for the standard."""
+    import numpy as np
+    app.enter_genotyping_picking()
+    app._auto_is_channel.set(genotyping.DEFAULT_IS_CHANNEL)
+    is_col = genotyping.acgt_index_for_channel(app.base_order_var.get(),
+                                               genotyping.DEFAULT_IS_CHANNEL)
+    sa_col = genotyping.acgt_index_for_channel(app.base_order_var.get(),
+                                               genotyping.DEFAULT_SAMPLE_CHANNEL)
+    path = app.selected[0]
+    doc = app._ensure_doc(path)
+    peaks, _ = genotyping.find_is_quartet(np.asarray(doc.acgt, dtype=float)[:, is_col])
+    pk = app._ensure_picker(path)
+    for scan in peaks:
+        pk.pick(float(scan), only_col=is_col)
+    ys = np.asarray(doc.acgt, dtype=float)[:, sa_col]
+    pk.pick(float(int(np.argmax(ys))), only_col=sa_col)            # a sample peak, last
+    asked = {}
+
+    def ask(title, prompt, **k):
+        asked.update(k, prompt=prompt)
+        return k.get("initialvalue")
+    monkeypatch.setattr(simpledialog, "askstring", ask)
+    app._gen_mark_std()
+    assert asked["initialvalue"] == "H H X X", asked
+    on_is = {int(r["scan"]) for r in pk.records if r["kind"] == "main" and r["col"] == is_col}
+    assert len(pk.std) == 4 and {int(x) for x, _ in pk.std} == on_is   # the sample pick left out
+    assert [n for _, n in pk.std] == ["HOM1", "HOM2", "HET1", "HET2"]

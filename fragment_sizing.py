@@ -599,29 +599,6 @@ def detect_peaks(trace, *, min_prominence_frac: float = 0.02,
     return peaks
 
 
-def _peak_areas(trace, peaks: Sequence[Peak]) -> List[float]:
-    """Trapezoid area of each peak down to the local valley between neighbours.
-
-    The integration window runs from the midpoint toward each neighbour to the
-    next, and the baseline is the floor of that window -- so two partially
-    overlapping peaks split their shared valley instead of double-counting it.
-    """
-    y = np.asarray(trace, dtype=float).ravel()
-    scans = [p.scan for p in peaks]
-    areas = []
-    for i, scan in enumerate(scans):
-        left = int((scans[i - 1] + scan) / 2) if i > 0 else max(0, scan - 20)
-        right = (int((scan + scans[i + 1]) / 2) if i + 1 < len(scans)
-                 else min(len(y), scan + 20))
-        seg = y[left:max(right, left + 1)]
-        if seg.size < 2:
-            areas.append(0.0)
-            continue
-        floor = float(np.min(seg))
-        areas.append(max(0.0, float(_trapz(seg - floor, dx=1.0))))
-    return areas
-
-
 # --------------------------------------------------------------------------- #
 # ladder <-> length matching and the sizing curve
 # --------------------------------------------------------------------------- #
