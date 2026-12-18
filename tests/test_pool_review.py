@@ -61,3 +61,37 @@ def test_a_verdict_is_stored_in_both_runs_and_cleared(tmp_path, monkeypatch):
         assert mark_library.load_run(run)["D11"][P.KEY]["verdict"] == "variant"
     P.store(lib, ["p2_190111_run1Run01", "p2_190111_run2Run01"], "D11", None)
     assert P.KEY not in mark_library.load_run("p2_190111_run1Run01")["D11"]
+
+
+def test_marks_lead_the_standard(monkeypatch):
+    """A dye front in the standard channel, taller than the standard, would
+    be taken as the standard; the operator's marks in two wells place it."""
+    import ctce_engine as E
+    x = np.arange(4000, dtype=float)
+    arrays = {}
+    for k, w in enumerate(P.WELLS[:24]):
+        std_at = 2200 + 5 * k
+        A = np.zeros((4000, 4))
+        A[:, 1] = 8000 * np.exp(-0.5 * ((x - (std_at - 12)) / 4) ** 2)          # sample wild type
+        A[:, 2] = 3000 * np.exp(-0.5 * ((x - std_at) / 4) ** 2) \
+            + 9000 * np.exp(-0.5 * ((x - 3500) / 6) ** 2)                       # standard + dye front
+        arrays[w] = A
+    monkeypatch.setattr(E, "load_trace_arrays", lambda p: {"A": arrays[Path(p).stem]} if Path(p).stem in arrays else None)
+    monkeypatch.setattr(Path, "exists", lambda self: self.stem in arrays)
+    plain = P.load_plate_run("/x/p2_190111_run1Run01", marks={})
+    assert all(v["std_scan"] == 3500 for v in plain["wells"].values())          # the front, wrongly
+    run = P.load_plate_run("/x/p2_190111_run1Run01", marks={"A01": 2200, "B01": 2260})
+    assert run["std_marked"] == ["A01", "B01"]
+    assert run["wells"]["A05"]["std_scan"] == 2220 and run["wells"]["A05"]["wt"] == 2208
+    assert run["dye_offset"]["top"] == -12
+
+
+def test_anchors_pick_the_named_band(tmp_path, monkeypatch):
+    import std_marks
+    monkeypatch.setattr(mark_library, "LIBRARY_DIR", tmp_path)
+    mark_library.save_run("p2_190111_run1Run01", {
+        "A01": {"std": [[2200, "WT"], [2400, "primer"]]},
+        "A02": {"std": [[2210, ""]]},
+        "A03": {"std": [[2205, ""], [2300, ""]]},
+        "A04": {"std": [[2190, "HOM1"], [2250, "HOM2"], [2430, "HET1"], [2530, "HET2"]]}})
+    assert std_marks.anchors("p2_190111_run1Run01") == {"A01": 2200, "A02": 2210, "A04": 2190}

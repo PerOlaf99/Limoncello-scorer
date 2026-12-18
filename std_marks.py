@@ -13,8 +13,9 @@ bands are on this plate.  The engines read them here:
 * the sample's offset to its standard is read against the marked bands only,
   not against stray peaks in the standard channel (the sample's own bleed).
 
-Used by the SNP engine (snp_genotyping) and the CTCE review's pattern mode
-(ctce_pattern); meant for the pool review, the mutation engines and ladders
+Used by the SNP engine (snp_genotyping), the CTCE review's pattern mode
+(ctce_pattern) and the pool review (pool_review: a wild-type-only standard,
+one band, marked under any name); meant for the mutation engines and ladders
 as they come to use a standard.
 """
 from __future__ import annotations
@@ -128,3 +129,61 @@ def sample_offset(samples: Dict[str, np.ndarray], marks: Dict[str, Sequence[int]
     k = int(np.argmax(h))
     c0 = (e[k] + e[k + 1]) / 2
     return float(np.median([v for v in d if abs(v - c0) <= 2]))
+
+
+ANCHOR_PREFER = ("WT", "STD", "IS", "HOM1")
+
+
+def all_marks(run) -> Dict[str, list]:
+    """{well: [(scan, NAME), ...]} every standard mark on *run*, names
+    normalised, in scan order."""
+    import mark_library
+    try:
+        wells = mark_library.load_run(Path(str(run)).name)
+    except Exception:                                           # noqa: BLE001
+        return {}
+    out = {}
+    for w, e in wells.items():
+        if isinstance(e, dict) and e.get("std"):
+            pairs = sorted((x, _norm(n)) for x, n in mark_library._as_pairs(e.get("std")))
+            if pairs:
+                out[w] = pairs
+    return out
+
+
+def anchors(run, prefer=ANCHOR_PREFER) -> Dict[str, int]:
+    """{well: scan} one standard band per marked well, for a standard read as
+    a single band (a wild-type-only standard): the mark named WT, STD, IS or
+    HOM1, in that order; else the well's only mark.  Wells with several
+    unnamed marks are left out (which one is meant is not known)."""
+    out = {}
+    for w, pairs in all_marks(run).items():
+        by = {n: x for x, n in pairs}
+        pick = next((by[k] for k in prefer if k in by), None)
+        if pick is None and len(pairs) == 1:
+            pick = pairs[0][0]
+        if pick is not None:
+            out[w] = int(pick)
+    return out
+
+
+def channel_of(arrays: Dict[str, np.ndarray], marks: Dict[str, Sequence[int]], cols) -> Optional[int]:
+    """Of the columns *cols*, the one the marked scans stand out on (summed
+    height at the marks over each trace's median)."""
+    best = None
+    for c in cols:
+        sc, n = 0.0, 0
+        for w, q in marks.items():
+            a = arrays.get(w)
+            if a is None:
+                continue
+            y = np.asarray(a)[:, c].astype(float)
+            base = float(np.median(y))
+            for x in ([q] if np.isscalar(q) else q):
+                x = int(x)
+                if 0 <= x < len(y):
+                    sc += float(y[max(0, x - 2):x + 3].max()) - base
+                    n += 1
+        if n and (best is None or sc > best[0]):
+            best = (sc, c)
+    return None if best is None else best[1]

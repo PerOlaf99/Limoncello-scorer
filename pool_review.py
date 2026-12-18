@@ -20,6 +20,13 @@ offset from the standard come from the well's own half only.  The x axis:
     standard scale   scan / the internal standard's scan
     raw scans        as recorded
 
+The standard is found as the tallest peak in the standard channel.  When
+the operator has marked it in some wells (Manual genotyping ▸ Mark peaks as
+standard…, named WT or STD, or the well's only mark; see std_marks), the
+marks lead: marked wells keep their band, the channel is the one the marks
+sit on, the other wells look for their band only near the marked places, and
+each half's dye offset is read from its marked wells first.
+
 Capillaries with bad current (current_qc) carry a dark bar on the map and
 a warning.  Verdicts:
 
@@ -57,6 +64,7 @@ VIEW = {"from wild type": (-320, 260), "standard scale": (0.84, 1.16), "raw scan
 STD_MIN = 1000        # counts: a standard peak to align on
 SEARCH = 1400         # scans: the standard is looked for after this
 WT_REACH = (-60, 10)  # scans around the standard where the sample's wild type is
+MARK_REACH = 400      # scans: an unmarked well's standard is looked for this near the marked places
 SAMPLE_COL, STD_COLS = 1, (2, 3)
 
 
@@ -83,9 +91,11 @@ def find_pairs(folder) -> Dict[str, Dict[str, List[Path]]]:
     return dict(sorted(out.items(), key=lambda kv: int(kv[0][1:])))
 
 
-def load_plate_run(folder) -> Dict[str, Any]:
+def load_plate_run(folder, marks: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
     """The run's wells: sample (Ch2) and standard traces, baseline-corrected, the
-    standard's and the sample's wild-type scans; and the run's settings."""
+    standard's and the sample's wild-type scans; and the run's settings.
+    *marks* ({well: standard scan}; None: the operator's marks for this run
+    from the mark library, std_marks.anchors) guide where the standard is."""
     import analyzer_core as ac
     import ctce_engine as E
     folder = Path(folder)
@@ -105,13 +115,32 @@ def load_plate_run(folder) -> Dict[str, Any]:
     run = dict(name=folder.name, path=str(folder), params=params, comment=comment, wells={})
     if not raw:
         return run
-    ch = max(STD_COLS, key=lambda c: np.median([A[SEARCH:, c].max() for A in raw.values()]))
-    std = {w: SEARCH + int(np.argmax(A[SEARCH:, ch])) for w, A in raw.items()
-           if A[SEARCH:, ch].max() >= STD_MIN}
+    import std_marks
+    if marks is None:
+        marks = std_marks.anchors(folder.name)
+    marks = {w: int(x) for w, x in (marks or {}).items() if w in raw}
+    ch = std_marks.channel_of(raw, marks, STD_COLS) if marks else None
+    if ch is None:
+        ch = max(STD_COLS, key=lambda c: np.median([A[SEARCH:, c].max() for A in raw.values()]))
+    std = {}
+    for w, A in raw.items():
+        if w in marks:
+            std[w] = marks[w]
+            continue
+        own = [x for v, x in marks.items() if half(v) == half(w)] or list(marks.values())
+        if own:                       # near where the operator marked it
+            lo = max(SEARCH // 2, min(own) - MARK_REACH)
+            hi = min(len(A), max(own) + MARK_REACH)
+        else:
+            lo, hi = SEARCH, len(A)
+        if hi - lo > 10 and A[lo:hi, ch].max() >= STD_MIN:
+            std[w] = lo + int(np.argmax(A[lo:hi, ch]))
     offs = {}
     for h in ("top", "bottom"):
+        mine = {w: x for w, x in std.items() if half(w) == h}
+        marked = {w: x for w, x in mine.items() if w in marks}
         d = [int(np.argmax(raw[w][x + WT_REACH[0]:x + WT_REACH[1] + 1, SAMPLE_COL])) + WT_REACH[0]
-             for w, x in std.items() if half(w) == h]
+             for w, x in (marked or mine).items()]
         offs[h] = int(np.median(d)) if d else 0
     for w, A in raw.items():
         s = A[:, SAMPLE_COL].astype(np.float32)
@@ -125,6 +154,7 @@ def load_plate_run(folder) -> Dict[str, Any]:
                                h=max(float(s[m]), 1.0))
     run["std_channel"] = ch + 1
     run["dye_offset"] = offs
+    run["std_marked"] = sorted(marks)
     try:
         import current_qc as CQ
         run["current"] = CQ.measure(folder)
@@ -497,6 +527,10 @@ class PoolReviewWindow(tk.Toplevel):
             if v:
                 T.insert(tk.END, f"   wild type at scan {v['wt']}, standard at {v['std_scan'] or '—'} "
                                  f"(Ch{run.get('std_channel', '?')}), wild-type height {v['h']:.0f}\n", "note")
+            mk = run.get("std_marked") or []
+            if mk:
+                how = "as you marked it" if self.well in mk else "found near your marks"
+                T.insert(tk.END, f"   standard {how} (marked in {len(mk)} wells)\n", "note")
             bc = bad_current(run, self.well)
             if bc:
                 import current_qc as CQ
