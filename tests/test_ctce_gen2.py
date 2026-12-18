@@ -301,3 +301,24 @@ def test_add_or_edit_peaks_starts_from_the_peaks_as_they_stand():
     saved = dict(verdict="wrong", peaks=[dict(scan=120), dict(scan=260)], fixed_roles=[[260, -2]])
     view.review_of = lambda w: saved                             # corrected before: from those
     assert ctce_review.ReviewWindow._current_peaks(view) == ([120, 260], {260: -2})
+
+
+def test_remove_peaks_takes_out_the_nearest_and_undo_puts_it_back():
+    import types
+    import ctce_review
+    R = ctce_review.ReviewWindow
+    view = types.SimpleNamespace(correcting=True, removing=True, clicks=[100, 180, 240],
+                                 fixed={180: 3}, _removed=[], REMOVE_REACH=15, gen2=True,
+                                 result=lambda: {"_trace": {"ys": np.zeros(400)}}, _press=None)
+    view._refresh_correction = lambda: None
+    view.remove_click = lambda x: (view.clicks.remove(x), view.fixed.pop(x, None))
+    ax = object()
+    ev = lambda x: types.SimpleNamespace(button=1, inaxes=ax, xdata=x)   # noqa: E731
+    view._press = (ax, 185.0)
+    R._plot_release(view, ev(185.0))
+    assert view.clicks == [100, 240] and 180 not in view.fixed
+    view._press = (ax, 300.0)
+    R._plot_release(view, ev(300.0))                  # nothing within reach: nothing removed
+    assert view.clicks == [100, 240]
+    R.undo_click(view)
+    assert sorted(view.clicks) == [100, 180, 240] and view.fixed == {180: 3}

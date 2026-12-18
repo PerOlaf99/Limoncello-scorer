@@ -188,11 +188,14 @@ class ReviewWindow(tk.Toplevel):
         for frame, spec in ((self.btn_review, [("✓  Correct   ⏎", lambda: self.verdict("correct")),
                                                ("✗  Wrong   W", self.start_correcting),
                                                ("＋  Add / edit peaks   A", lambda: self.start_correcting(keep=True)),
+                                               ("－  Remove peaks   R", lambda: self.start_correcting(keep=True, remove=True)),
                                                ("No product / bad PCR   B", lambda: self.verdict("bad_pcr")),
                                                ("?  Can't tell   U", lambda: self.verdict("unsure")),
                                                ("◀  Previous", lambda: self.step(-1)),
                                                ("Next  ▶", lambda: self.step(1))]),
                             (self.btn_correct, [("Done   ⏎", self.finish_correcting),
+                                                ("Add peaks   A", lambda: self.set_removing(False)),
+                                                ("Remove peaks   R", lambda: self.set_removing(True)),
                                                 ("Undo last click   ⌫", self.undo_click),
                                                 ("Cancel   Esc", self.cancel_correcting)])):
             for text, cmd in spec:
@@ -730,18 +733,25 @@ class ReviewWindow(tk.Toplevel):
                 fixed[x] = p["species"]
         return scans, {k: v for k, v in fixed.items() if k in scans}
 
-    def start_correcting(self, keep=False):
+    def start_correcting(self, keep=False, remove=False):
         """Correct the well's peaks: from none (Wrong), or, with *keep*,
         from its peaks as they stand (Add / edit peaks): add the ones
         missing, right-click to rename or remove, and Done saves them."""
         if self.correcting or self.run is None:
             return
         self.correcting = True
+        self.removing = bool(remove)
+        self._removed = []
         self.clicks, self.fixed, self._named = [], {}, None
         if keep:
             self.clicks, self.fixed = self._current_peaks()
         self.btn_review.pack_forget()
         self.btn_correct.pack(side=tk.LEFT)
+        if remove:
+            self.set_removing(True)
+            self._draw_trace()
+            self._write_info()
+            return
         self.mode_lbl.config(text=(
             "The well's peaks are in: click to add one (or drag across it), right-click a peak to "
             "rename or remove it — Enter when done, ⌫ undo, Esc cancels.") if keep else (
@@ -749,6 +759,20 @@ class ReviewWindow(tk.Toplevel):
             "panel — Enter when done, ⌫ undo, right-click a peak to name or remove it, Esc cancels."))
         self._draw_trace()
         self._write_info()
+
+    REMOVE_REACH = 15        # scans: a removing click takes the nearest peak this close
+
+    def set_removing(self, on):
+        """In correction mode: left clicks remove the nearest peak (True)
+        or add one (False)."""
+        if not self.correcting:
+            return
+        self.removing = bool(on)
+        self.mode_lbl.config(text=(
+            "Removing: click a peak to take it out (A: add peaks instead) — Enter when done, "
+            "⌫ undo, Esc cancels.") if on else (
+            "Adding: click (or drag across) a peak to add it, right-click to rename or remove "
+            "(R: remove peaks instead) — Enter when done, ⌫ undo, Esc cancels."))
 
     def _leave_correcting(self):
         if self.correcting:
@@ -763,6 +787,13 @@ class ReviewWindow(tk.Toplevel):
         self._write_info()
 
     def undo_click(self):
+        if self.correcting and getattr(self, "removing", False) and getattr(self, "_removed", None):
+            x, role = self._removed.pop()          # put the last removed peak back
+            self.clicks.append(x)
+            if role is not None:
+                self.fixed[x] = role
+            self._refresh_correction()
+            return
         if self.correcting and self.clicks:
             self.fixed.pop(self.clicks.pop(), None)
             self._named = None
@@ -811,6 +842,13 @@ class ReviewWindow(tk.Toplevel):
             return
         ax, x0 = press
         x1 = float(ev.xdata) if ev.inaxes is ax and ev.xdata is not None else x0
+        if getattr(self, "removing", False):
+            if self.clicks:
+                k = int(np.argmin([abs(c - x0) for c in self.clicks]))
+                if abs(self.clicks[k] - x0) <= self.REMOVE_REACH:
+                    self._removed = getattr(self, "_removed", []) + [(self.clicks[k], self.fixed.get(self.clicks[k]))]
+                    self.remove_click(self.clicks[k])
+            return
         t = self.result()["_trace"]
         ys = t["ys"]
         if abs(x1 - x0) >= self.DRAG_MIN:
@@ -1013,6 +1051,10 @@ class ReviewWindow(tk.Toplevel):
                 self.undo_click()
             elif k == "Escape":
                 self.cancel_correcting()
+            elif k in ("a", "A"):
+                self.set_removing(False)
+            elif k in ("r", "R"):
+                self.set_removing(True)
             return
         if k in ("Return", "KP_Enter"):
             self.verdict("correct")
@@ -1020,6 +1062,8 @@ class ReviewWindow(tk.Toplevel):
             self.start_correcting()
         elif k in ("a", "A"):
             self.start_correcting(keep=True)
+        elif k in ("r", "R"):
+            self.start_correcting(keep=True, remove=True)
         elif k in ("b", "B"):
             self.verdict("bad_pcr")
         elif k in ("u", "U"):
