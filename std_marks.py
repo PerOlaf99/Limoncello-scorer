@@ -187,3 +187,39 @@ def channel_of(arrays: Dict[str, np.ndarray], marks: Dict[str, Sequence[int]], c
         if n and (best is None or sc > best[0]):
             best = (sc, c)
     return None if best is None else best[1]
+
+
+_BP = __import__("re").compile(r"^\s*(\d+(?:\.\d+)?)\s*(?:BP)?\s*$", __import__("re").I)
+
+
+def bp_of(name) -> Optional[float]:
+    """A mark's name read as a ladder band length ("100", "150 bp"), or None."""
+    m = _BP.match(str(name or ""))
+    return float(m.group(1)) if m else None
+
+
+def ladder_bands(run) -> Tuple[Dict[str, list], Optional[int]]:
+    """The operator's ladder marks on *run*: ({well: [(scan, bp), ...]}, col)
+    -- marks named by a length in bp (Manual genotyping ▸ Mark peaks as
+    ladder bands…), at least two per well, and the trace column (acgt index)
+    they were marked on, the most common one; col None if not recorded."""
+    import mark_library
+    try:
+        wells = mark_library.load_run(Path(str(run)).name)
+    except Exception:                                           # noqa: BLE001
+        return {}, None
+    out, cols = {}, []
+    for w, e in wells.items():
+        if not isinstance(e, dict):
+            continue
+        pairs = sorted((x, bp_of(n)) for x, n in mark_library._as_pairs(e.get("std")))
+        pairs = [(int(x), b) for x, b in pairs if b is not None]
+        if len(pairs) >= 2 and all(b2 > b1 for (_, b1), (_, b2) in zip(pairs, pairs[1:])):
+            out[w] = pairs
+            if e.get("std_col") is not None:
+                try:
+                    cols.append(int(e["std_col"]))
+                except (TypeError, ValueError):
+                    pass
+    col = max(set(cols), key=cols.count) if cols else None
+    return out, col

@@ -40,8 +40,10 @@ needs the OY disk 78B0C7DE1FA7081C).
 1. **B06-type wells**: an extra homoduplex many times the well's own (B06:
    13x) could become the call "new allele"; the same rule would hit Per's
    CYBA N1 Run02 B11/C11 hets. Needs Per's decision.
-2. **Wire `std_marks` into ladders.** The pool review reads marks now
-   (`std_marks.anchors`: one band per well, named WT/STD or the only mark).
+2. Marks are wired into the SNP engine, pattern mode, the pool review
+   (`std_marks.anchors`) and fragment sizing (`std_marks.ladder_bands`: marks
+   named by a length in bp, Manual genotyping ▸ Mark peaks as ladder bands…).
+   Still to do: the gen-1/gen-2 mutation engines.
 3. Two engines overlap for CTCE plates: the SNP engine (nuclear SNPs) and the
    CTCE review's pattern mode (mtDNA, mutant fraction). Nothing stops running
    the wrong one; consider a hint in the plate note.

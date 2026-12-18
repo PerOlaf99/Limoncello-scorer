@@ -47,3 +47,13 @@ def test_esd_rings_only_the_engines_peaks():
 
 def cls_or(sa):
     return next(c for c in vars(sa).values() if isinstance(c, type) and hasattr(c, "_snp_measured_scans"))
+
+
+def test_ladder_bands_read_lengths(tmp_path, monkeypatch):
+    monkeypatch.setattr(mark_library, "LIBRARY_DIR", tmp_path)
+    mark_library.save_run("L1", {
+        "A01": {"std": [[1500, "100"], [1800, "150 bp"], [2100, "200"]], "std_col": 0},
+        "A02": {"std": [[1500, "HOM1"], [1560, "HOM2"]], "std_col": 3},
+        "A03": {"std": [[1500, "100"]], "std_col": 0}})
+    w, col = std_marks.ladder_bands("L1")
+    assert w == {"A01": [(1500, 100.0), (1800, 150.0), (2100, 200.0)]} and col == 0

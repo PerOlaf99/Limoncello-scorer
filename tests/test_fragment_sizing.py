@@ -416,3 +416,40 @@ def test_run_ladder_is_cached_and_redone_when_a_file_changes(tmp_path):
     assert (again.ladder, again.channel) == (first.ladder, first.channel)
     paths[0].write_bytes(b"changed")
     assert not fs.find_run_ladder(paths, matrix=None, load=load).from_cache
+
+
+# --- the operator's ladder marks --------------------------------------------
+
+def test_marked_bands_lead_a_well_under_taller_junk():
+    """Junk taller than the bands sits between them: the well's own fit fails.
+    Four bands named by the operator fix the ladder and the rest follows."""
+    lad = [500 + 1.06 * (MIG(b) - 500) for b in ET550]
+    junk = [s + 0.5 * (t - s) for s, t in zip(lad, lad[1:])][::2]
+    bad = plate_doc(seed=9, stretch=1.06, junk=junk)
+    marked = [(int(round(lad[i])), ET550[i]) for i in (1, 5, 9, 13)]
+    res = fs.size_trace(bad, "et550r", ladder_channel=1, sample_channels=[3], marked=marked)
+    got = dict((b, s) for s, b in res.anchors)
+    assert len(got) >= 0.8 * len(ET550)
+    for bp, scan in got.items():
+        assert abs(scan - (500 + 1.06 * (MIG(bp) - 500))) < 4
+    assert any("as you marked them" in w for w in res.warnings)
+
+
+def test_a_home_made_ladder_from_the_marks():
+    """A ladder no kit lists: the marked lengths become the run's ladder, in
+    the channel they were marked on."""
+    own = [77.0, 133.0, 201.0, 288.0, 365.0, 444.0]
+    docs = {}
+    for s in range(6):
+        acgt = np.zeros((N_SCANS, 4))
+        acgt[:, acgt_index_for_channel("ACTG", 1)] = synth_channel(
+            [MIG(b) * (1 + 0.01 * s) for b in own], height=1200.0, noise=2.0, seed=s)
+        acgt[:, acgt_index_for_channel("ACTG", 3)] = synth_channel([MIG(150.0)], height=900.0, noise=2.0)
+        docs[f"W{s:02d}.rsd"] = FakeDoc(acgt, well=f"W{s:02d}", path=f"W{s:02d}.rsd")
+    marks = {"W00": [(int(round(MIG(b))), b) for b in own],
+             "W01": [(int(round(MIG(b) * 1.01)), b) for b in own]}
+    prof = fs.find_run_ladder(list(docs), "auto", load=lambda p: docs[str(p)], cache_dir=None,
+                              matrix=None, marks=(marks, acgt_index_for_channel("ACTG", 1)))
+    assert list(prof.ladder.lengths) == own and prof.channel == 1
+    assert "your marked bands" in prof.note and "W00, W01" in prof.note
+    assert prof.template and abs(prof.template[201.0] - MIG(201.0) * 1.005) < 3

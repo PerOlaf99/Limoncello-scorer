@@ -1194,6 +1194,51 @@ def ladder_fit_ok(quality: Dict[str, object], n_bands: int) -> bool:
             and (unexpl is None or unexpl <= MAX_UNEXPLAINED))
 
 
+MARK_SNAP = 3            # scans: a marked band moves to a detected peak this close
+
+
+def marked_anchors(peaks: Sequence[Peak], ladder, marked) -> List[Tuple[int, float]]:
+    """A well's ladder bands from the operator's marks (*marked*: [(scan, bp)],
+    std_marks.ladder_bands): the marked bands as named (moved onto a detected
+    peak within MARK_SNAP scans), and the kit's other bands grown out from
+    them one at a time: each where a curve through its nearest known bands
+    puts it, on the closest peak within a quarter of a band spacing.  Peak
+    heights do not count, so junk taller than the bands does not matter."""
+    snap = []
+    scans = [p.scan for p in peaks]
+    for sc, b in marked:
+        near = [x for x in scans if abs(x - sc) <= MARK_SNAP]
+        snap.append((min(near, key=lambda x: abs(x - sc)) if near else int(sc), float(b)))
+    snap.sort(key=lambda t: t[1])
+    if len(snap) < 2:
+        return snap
+    # grow out from the marks: the band nearest (in bp) to the known ones is
+    # predicted by a curve through them and takes the closest peak within a
+    # quarter of the band spacing there; then the curve is fitted again
+    known = {b: float(x) for x, b in snap}
+    todo = [float(b) for b in ladder.lengths if float(b) not in known]
+    pk = np.asarray(sorted(scans), float)
+    while todo and pk.size:
+        kb = np.array(sorted(known)); ks = np.array([known[b] for b in kb])
+        b = min(todo, key=lambda v: float(np.min(np.abs(kb - v))))
+        todo.remove(b)
+        near = np.argsort(np.abs(kb - b))[:4]
+        deg = min(2, len(near) - 1)
+        coef = np.polyfit(kb[near], ks[near], deg)
+        x = float(np.polyval(coef, b))
+        lo = [known[v] for v in kb if v < b]
+        hi = [known[v] for v in kb if v > b]
+        spacing = abs(float(np.polyval(coef, b + 1.0)) - x) * max(
+            1.0, min([abs(b - v) for v in ladder.lengths if v != b] or [1.0]))
+        tol = 0.25 * spacing
+        j = int(np.argmin(np.abs(pk - x)))
+        sc = float(pk[j])
+        if abs(sc - x) <= tol and (not lo or sc > max(lo)) and (not hi or sc < min(hi)) \
+                and all(abs(sc - v) > 2 for v in known.values()):
+            known[b] = sc
+    return sorted(((int(round(x)), b) for b, x in known.items()), key=lambda t: t[0])
+
+
 def fit_ladder_channel(trace, ladder, peaks: Optional[List[Peak]] = None) -> Dict[str, object]:
     """Ladder fit of one channel alone (no sample sizing): the anchors, their
     leave-one-out quality, and the median height of the matched bands.
@@ -1735,7 +1780,8 @@ def size_trace(doc, ladder, *, ladder_channel: int = 4,
                matrix=None, sample_channels: Optional[Sequence[int]] = None,
                min_height: float = DEFAULT_MIN_PEAK_HEIGHT,
                min_bp: Optional[float] = None,
-               template: Optional[Dict[float, float]] = None) -> SizingResult:
+               template: Optional[Dict[float, float]] = None,
+               marked: Optional[Sequence[Tuple[int, float]]] = None) -> SizingResult:
     """Size the sample peaks of one loaded trace against *ladder*.
 
     ``ladder_channel`` / ``sample_channel`` are *physical* channels, 1..N --
@@ -1753,6 +1799,10 @@ def size_trace(doc, ladder, *, ladder_channel: int = 4,
     (``standards``: band, scan, height, and how well the curve through the
     other bands predicts each), and every sample row carries width,
     signal-to-noise, a 0-100 ``quality`` and the ``flags`` behind it.
+
+    *marked* ([(scan, bp)], the operator's ladder marks for this well, see
+    std_marks.ladder_bands): those bands are fixed as named and the others
+    matched around them.
     """
     if isinstance(ladder, str):
         ladder = load_ladder(ladder)
@@ -1808,7 +1858,15 @@ def size_trace(doc, ladder, *, ladder_channel: int = 4,
     quality["unexplained_tall"] = unexplained_tall(all_peaks, anchors, len(ladder.lengths))
     kit_bands = [b for b in ladder.lengths if not excluded(b)]
     quality["bands_reached"] = bands_reached(anchors, kit_bands, len(ladder_trace))
-    if template is not None and not ladder_fit_ok(quality, len(ladder.lengths)):
+    if marked and len(marked) >= 2:
+        matched = marked_anchors(all_peaks, ladder, marked)
+        anchors = [(sc, b) for sc, b in matched if not excluded(b)]
+        quality = ladder_fit_quality([sc for sc, _ in anchors], [b for _, b in anchors])
+        quality["unexplained_tall"] = unexplained_tall(all_peaks, anchors, len(ladder.lengths))
+        quality["bands_reached"] = bands_reached(anchors, kit_bands, len(ladder_trace))
+        warnings.append(f"ladder: {len(marked)} band(s) as you marked them, "
+                        f"{len(anchors) - len(marked)} more matched around them")
+    elif template is not None and not ladder_fit_ok(quality, len(ladder.lengths)):
         # the well's own fit failed: let the plate's other wells say where the
         # bands should be, and look for them among every peak of the channel
         # (a ladder buried under pull-up is shorter than the junk above it)
@@ -2100,7 +2158,7 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
                     docs: Optional[dict] = None, detect_sample: int = 8,
                     plate_rescue: bool = True, band_correct: bool = True,
                     cache_dir="default", on_error=None,
-                    first: Optional[Sequence] = None) -> RunLadder:
+                    first: Optional[Sequence] = None, marks=None) -> RunLadder:
     """Work out one run's size standard from its wells (*paths*: every trace
     file of the run, so a selection of a few wells is sized the same way as
     the whole plate).
@@ -2113,6 +2171,12 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
        wells (:func:`plate_template`).
     3. **Band corrections** for this ladder lot (:func:`run_band_corrections`).
 
+    The operator's ladder marks (*marks*: ({well: [(scan, bp)]}, col); None
+    reads them from the mark library, see std_marks.ladder_bands) lead: the
+    channel is the one they were marked on, the kit one whose bands include
+    the marked lengths (none: a ladder of the marked lengths), marked wells
+    keep their bands, and the template is built with them.
+
     The result is cached under *cache_dir* (None: no cache), keyed to the
     files' sizes and times and to these settings."""
     from analyzer_core import load_trace
@@ -2120,10 +2184,28 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
     if not auto_kit and isinstance(ladder, str):
         ladder = load_ladder(ladder)
     paths = [Path(p) for p in paths]
+    if marks is None:
+        import std_marks
+        marks = std_marks.ladder_bands(paths[0].parent.name) if paths else ({}, None)
+    mwells, mcol = marks if marks else ({}, None)
+    mwells = {w: [(int(a), float(b)) for a, b in v] for w, v in (mwells or {}).items()}
+    kits_try = None
+    custom = False
+    if mwells:
+        bps = sorted({b for v in mwells.values() for _, b in v})
+        if auto_kit:
+            kits_try = [k for k in auto_kits()
+                        if all(any(abs(b - x) <= 0.6 for x in load_ladder(k).lengths) for b in bps)]
+            if not kits_try:
+                ladder = ladder_from_lengths(bps, name="your marked ladder bands")
+                auto_kit, custom = False, True
     cdir = default_cache_dir() if cache_dir == "default" else (Path(cache_dir) if cache_dir else None)
     key = _profile_key(paths, None if auto_kit else ladder, ladder_channel, matrix,
                        base_order, plate_rescue, band_correct,
                        first=first) if cdir else None
+    if key and mwells:
+        import hashlib
+        key = hashlib.sha1((key + repr((sorted(mwells.items()), mcol))).encode()).hexdigest()
     if key:
         try:
             d = json.loads((cdir / f"{key}.json").read_text(encoding="utf-8"))
@@ -2156,10 +2238,19 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
     order = lead + [p for p in _spread(list(paths)) if p not in set(lead)]
     run_lad, lch, status, note = ladder, ladder_channel, "given", ""
     rivals, same, tested = [], [], 0
+    if mwells and lch is None and mcol is not None and order:
+        try:
+            o = base_order or getattr(get(order[0]), "base_order", None) or DEFAULT_BASE_ORDER
+            lch = o.upper().index("ACGT"[mcol]) + 1
+        except Exception:                                   # noqa: BLE001
+            lch = None
+    if custom:
+        note = (f"ladder of your marked bands ({', '.join(f'{b:g}' for b in run_lad.lengths)} bp)"
+                + (f" in channel {lch}" if lch else ""))
     if auto_kit or lch is None:
         det = detect_ladder(lazy(order[:4 * detect_sample]), matrix=matrix,
                             base_order=base_order,
-                            kits=auto_kits() if auto_kit else (ladder,),
+                            kits=(kits_try or auto_kits()) if auto_kit else (ladder,),
                             channels=None if lch is None else [lch],
                             enough=6, min_docs=detect_sample)
         if det["table"] and det["wells_ok"] < 6 and len(order) > det["wells"]:
@@ -2167,7 +2258,7 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
             # wells to name it (or to tell the ladder's channel from the one
             # its dye bleeds into) -- look at the rest of the run first
             det = detect_ladder(lazy(order), matrix=matrix, base_order=base_order,
-                                kits=auto_kits() if auto_kit else (ladder,),
+                                kits=(kits_try or auto_kits()) if auto_kit else (ladder,),
                                 channels=None if lch is None else [lch],
                                 enough=6, min_docs=detect_sample)
         tested = det["wells"]
@@ -2199,21 +2290,50 @@ def find_run_ladder(paths, ladder="auto", *, ladder_channel: Optional[int] = Non
     # every well's own ladder fit: the clean ones make the template and
     # measure the band corrections
     from types import SimpleNamespace
-    fits = []
-    for doc in lazy(order):
+    fits, mfits = [], []
+    for p in order:
         try:
+            doc = get(p)
             order_ = base_order or getattr(doc, "base_order", None) or DEFAULT_BASE_ORDER
             _, corr = _channels_for_sizing(doc, order_, matrix)
             if not 1 <= lch <= corr.shape[1]:
                 continue
-            f = fit_ladder_channel(corr[:, lch - 1], run_lad)
-            fits.append(SimpleNamespace(ladder=run_lad, anchors=f["anchors"],
-                                        quality=f["quality"]))
-        except Exception:                                  # noqa: BLE001
+            tr = corr[:, lch - 1]
+            mk = mwells.get(Path(p).stem)
+            if mk:
+                pk = detect_peaks(tr, min_prominence_frac=DEFAULT_LADDER_PROMINENCE_FRAC,
+                                  min_height_frac=DEFAULT_LADDER_HEIGHT_FRAC, front_guard=True)
+                anc = marked_anchors(pk, run_lad, mk)
+                q = ladder_fit_quality([s_ for s_, _ in anc], [b for _, b in anc])
+                q["bands_reached"] = bands_reached(anc, list(run_lad.lengths), len(tr))
+                f = SimpleNamespace(ladder=run_lad, anchors=anc, quality=q)
+                mfits.append(f)
+            else:
+                g = fit_ladder_channel(tr, run_lad)
+                f = SimpleNamespace(ladder=run_lad, anchors=g["anchors"], quality=g["quality"])
+            fits.append(f)
+        except Exception as exc:                           # noqa: BLE001
+            if on_error:
+                on_error(p, exc)
             continue
     nb = len(run_lad.lengths) - len(run_lad.exclude)
     clean = [f for f in fits if f.anchors and ladder_fit_ok(f.quality, nb)]
     tmpl = plate_template(fits) if plate_rescue else None
+    if plate_rescue and mfits:
+        # the marked wells' bands are known: they make the template whenever
+        # they cover the ladder, and join the clean wells' otherwise
+        per: Dict[float, List[int]] = {}
+        for f in mfits:
+            for s_, b in f.anchors:
+                per.setdefault(float(b), []).append(int(s_))
+        mt = {b: float(np.median(v)) for b, v in sorted(per.items())}
+        if tmpl is None or len(mt) >= 0.6 * len(run_lad.lengths):
+            tmpl = mt
+        else:
+            tmpl = {**tmpl, **mt}
+    if mwells:
+        note += (("; " if note else "") + f"ladder bands as you marked them in {len(mwells)} "
+                 f"well(s) ({', '.join(sorted(mwells))})")
     corrections = run_band_corrections(fits) if band_correct and status != "none" else {}
     if corrections:
         note += ("; band lengths corrected for this run's ladder lot: " +
@@ -2302,6 +2422,8 @@ def size_files(paths, ladder="auto", *, ladder_channel: Optional[int] = None,
         if profiles is not None:
             profiles[folder] = prof
         lch = prof.channel
+        import std_marks
+        mwells, _ = std_marks.ladder_bands(Path(folder).name)
         for p in ps:
             try:
                 doc = docs[p] if p in docs else load(p)
@@ -2309,7 +2431,8 @@ def size_files(paths, ladder="auto", *, ladder_channel: Optional[int] = None,
                     [c for c in range(1, n_channels(doc) + 1) if c != lch]
                 r = size_trace(doc, prof.ladder, ladder_channel=lch, sample_channels=chans,
                                base_order=base_order, matrix=m, min_height=min_height,
-                               template=prof.template if plate_rescue else None)
+                               template=prof.template if plate_rescue else None,
+                               marked=mwells.get(Path(p).stem))
                 if prof.corrections:
                     apply_band_corrections(r, prof.corrections)
                 r.detection = prof.note

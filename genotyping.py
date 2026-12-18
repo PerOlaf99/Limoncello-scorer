@@ -2920,6 +2920,27 @@ class PeakPicker:
                              "other to read a duplex position.")
         return pos[:4]
 
+    def mark_ladder(self, lengths):
+        """Tag the picked mains of the last-picked channel (scan order) as
+        size-standard bands of the given *lengths* (bp, ascending): the names
+        are the lengths, which fragment sizing reads as fixed anchors
+        (std_marks.ladder_bands).  Raises ValueError with the reason."""
+        mains = [r for r in self.records if r["kind"] == "main"]
+        if not mains:
+            raise ValueError("Pick the ladder peaks first.")
+        last_col = mains[-1]["col"]
+        col_mains = sorted((m for m in mains if m["col"] == last_col), key=lambda m: m["scan"])
+        lengths = [float(b) for b in lengths]
+        if len(lengths) != len(col_mains):
+            raise ValueError(f"{len(col_mains)} peaks picked on that channel but "
+                             f"{len(lengths)} lengths given.")
+        if len(lengths) < 2 or any(b2 <= b1 for b1, b2 in zip(lengths, lengths[1:])):
+            raise ValueError("Give at least two lengths, smallest first.")
+        self.std = [(m["scan"], f"{b:g}") for m, b in zip(col_mains, lengths)]
+        self.length_bp = None
+        self.std_auto = None
+        return "Ladder bands set: " + ", ".join(f"{n} bp@{x}" for x, n in self.std)
+
     def mark_std(self, length_bp=None):
         """Tag the standard mains (scan order) as the four CTCE duplexes:
         HOM1, HOM2 (homoduplexes, one rs SNP base apart), HET1, HET2

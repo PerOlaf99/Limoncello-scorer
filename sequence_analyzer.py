@@ -1289,6 +1289,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
                                  command=self._gen_mark_std)
         genotyping_m.add_command(label="Mark standard in shown wells",
                                  command=self._gen_mark_std_batch)
+        genotyping_m.add_command(label="Mark peaks as ladder bands…",
+                                 command=self._gen_mark_ladder)
         genotyping_m.add_command(label="Show marked standard wells…",
                                  command=self.report_marked_wells)
         genotyping_m.add_separator()
@@ -4624,6 +4626,39 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if failed:
             messagebox.showwarning("Internal standard",
                                    "\n".join(failed[:12]))
+
+    def _gen_mark_ladder(self):
+        """Name the active well's picked ladder peaks by their lengths (bp):
+        fragment sizing then keeps them as anchors and matches the rest of the
+        ladder around them, and the plate's other wells are guided by them
+        (std_marks.ladder_bands).  A home-made ladder that matches no kit is
+        sized with the marked lengths themselves."""
+        if not self._require_picking("Mark peaks as ladder bands"):
+            return
+        pk = self._gen_picker_active()
+        if pk is None:
+            self.status_var.set("Select wells first.")
+            return
+        mains = [r for r in pk.records if r["kind"] == "main"]
+        n = len([m for m in mains if mains and m["col"] == mains[-1]["col"]])
+        text = simpledialog.askstring(
+            "Ladder bands",
+            f"Lengths (bp) of the {n} peak(s) you picked on that channel,\n"
+            "smallest first, separated by commas (e.g. 100, 150, 200, 250).",
+            parent=self)
+        if text is None:
+            return
+        try:
+            lengths = [float(x) for x in re.split(r"[,;\s]+", text.strip()) if x]
+            msg = pk.mark_ladder(lengths)
+        except ValueError as e:
+            messagebox.showwarning("Ladder bands", str(e) or "Give the lengths as numbers.")
+            return
+        self._gen_active_path = Path(pk.path)
+        self._library_store((Path(pk.path), pk))
+        self._sync_pick_table()
+        self.status_var.set(f"Well {pk.doc.well}: {msg}.  Size the wells again to use them.")
+        self.redraw()
 
     def _gen_mark_duplex(self):
         """Tag the active well's picked mains as the duplex species of one
