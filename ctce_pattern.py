@@ -315,6 +315,7 @@ HOM_ALONE = 0.25         # a variant's homoduplex this share of the well counts 
                          # p^2 >= 0.25, i.e. mutant fraction >= 50 %; near homoplasmy the
                          # heteroduplexes, p(1-p) each, vanish (99 % mutant: 1 % each), while
                          # from ~3 % to 97 % they show -- together every fraction is covered
+MOSTLY_MUTANT = 0.6      # more than this share of the wells mutant: the plate is flagged
 FLOOR_MIN = 0.005        # a band's detection floor at least this share of the well ...
 FLOOR_K = 4.0            # ... else the plate's background on that band + this many spreads
 FLOOR_WELLS = 0.5        # the background: the quietest half of the wells on that band
@@ -600,6 +601,7 @@ def plate_model(T, channels, wt=None, marks=None, roles=None,
     else:
         pm.notes.append(f"pattern mode: standard from a mutant sample; four product bands, "
                         f"gaps {', '.join(f'{g:.0f}' for g in gaps)} scans; dye offset {off:+.0f} scans")
+    pm.marked = bool(marks)
     if marks and not multi:
         pm.notes.append(f"standard bands as you marked them in {len(marks)} wells "
                         f"({', '.join(sorted(marks))}); the other wells fitted to their pattern")
@@ -927,4 +929,16 @@ def well_results(T, pm, data) -> Dict[str, Dict[str, Any]]:
     band = G._other_wells(T, pm, [w for w in Q])
     for w in out:
         out[w]["_trace"]["band"] = band
+    # an unmarked plate where most spots read mutant: maybe so (LCM spots
+    # of a mutant tissue), maybe misread -- a standard of more than two
+    # alleles taken as four bands (MIT149 P1F14 unmarked: 78 of 78), or the
+    # reference on the wrong homoduplex; say how to check
+    called = [r["call"] for r in out.values() if r["call"] not in ("no product", "no call")]
+    mut = sum(c in ("mutant", "homozygous mutant") for c in called)
+    if (pm.notes and not getattr(pm, "marked", False) and len(called) >= 12
+            and mut > MOSTLY_MUTANT * len(called)):
+        pm.notes[-1] += (f" Check: {mut} of {len(called)} wells read as mutant and the standard "
+                         "is not marked on this plate. If its standard has more than four bands "
+                         "(more than two alleles), mark them with roles (H/X) in a well; if the "
+                         "reference is the other homoduplex, press Swap wild type.")
     return out

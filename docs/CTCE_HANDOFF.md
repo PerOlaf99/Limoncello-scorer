@@ -2,8 +2,8 @@
 
 ## 2026-12-18: where to pick up (standard marks everywhere; multi-allele standards)
 
-Branch **`ctce-engine-optics`**, everything pushed (last code commit `441eeba`).
-Full suite: 700 passed, 5 skipped (`xvfb-run -a .venv/bin/python -m pytest -q`).
+Branch **`ctce-engine-optics`** (last code commit `9b7f758`, plus the tester
+check below). Full suite: 702 passed, 5 skipped (`xvfb-run -a .venv/bin/python -m pytest -q`).
 SNP benchmark unchanged: 1,079/1,138 calls (94.8 %), 963/1,111 placements
 (`python tools/genotyping_qc/benchmark_snp.py --placement`, needs the OY disk
 78B0C7DE1FA7081C).
@@ -117,6 +117,35 @@ homoduplexes, four heteroduplexes (F10 shows nine peaks).
   editing ("novel @0.40" vs "novel S3+0.78": ruler place vs distance from a
   band); the same peak.
 
+### Done: CTCE review, Remove peaks (`9b7f758`)
+- Button "- Remove peaks" (key R): starts like Add / edit, each left click
+  removes the nearest peak within `REMOVE_REACH` (15 scans); Backspace puts
+  the last removed back (`_removed`); in correction mode A / R switch
+  between adding and removing (`set_removing`).
+
+### Done: ready for other users to test (2026-12-18)
+Checked as a new user would meet it:
+- a fresh clone of the branch (no `library/`, tracked `models/` only) passes
+  the whole suite; nothing the GUI needs points at Per's disks (only
+  prototypes and `docs/` scripts do);
+- runtime needs numpy, scipy, matplotlib, pillow (+ python3-tk);
+  scikit-learn only for `ctce_retrain.py` (manual says so);
+- **found:** MIT149 P1F14 with no marks reads 78 of 78 spots mutant (the
+  seven-band standard fitted as four, gaps 190/96/262) with nothing said.
+  Now an unmarked pattern-mode plate with > 60 % of its called wells mutant
+  (`MOSTLY_MUTANT`) gets "Check: ... the standard is not marked ..." in the
+  plate note (`pm.marked`). None of the 8 marked runs is flagged (the 3D
+  testis and 2009 STD plates are mostly mutant for real); calls unchanged.
+- manual: new section "Quick start: CTCE review (for testers)" (install,
+  mark the standard, review keys Enter / A / R / W / B / U, Save table, what
+  to send back: the table + `library/<run>.json` + a line on what was
+  wrong, known limits); troubleshooting entries for the review; the S1
+  wild-type rule said to be for four-band standards; Add / edit and Remove
+  under the key table.
+Limits a tester should know (in the manual): MegaBACE 1000 CTCE runs only
+(sample Ch2, IS Ch3/Ch4); a standard of more than four bands must be
+marked; floors are rough on plates of few wells.
+
 ### Next: reproducibility and peak movement on MIT149 (Per's idea)
 The same LCM spots of MIT149 were run three times for P1F14:
 
@@ -143,17 +172,14 @@ The run without a standard needs gen-1 (no ruler) or its peaks matched to
 the STD runs well by well.
 
 ### Waiting on Per
-- Mark MIT149's seven standard peaks along row A with roles
-  (H H H X X X X), so the plate is read as a three-allele standard. The role
-  dialog has not been clicked through on screen.
-- Re-mark B06's standard with roles (H H H X, or H H H X X with 3142).
+- Hand the branch to a first tester (a colleague with MegaBACE CTCE runs) with
+  the manual's "Quick start: CTCE review (for testers)".
 - Review MIT149 and the 3D testis plates: the reviewed wells are the training
-  and test set for peak detection.
+  and test set for peak detection. (MIT149's seven roles are marked, on B06,
+  with row A's four-band marks; done in the role dialog on screen.)
 
 ### Open, in order
-1. B06's automatic call is "no product": its product is off the standard's
-   bands, and the product floor counts only those. A dominant variant the
-   standard lacks should get a call ("new variant").
+1. (Settled) B06 is now "mutant" 58.9 %: listed variants count as product.
 2. Pattern mode: MIT149 H12 is misfitted; E11 finds no bands; B11/B12 are
    "no product" (low-product edge wells; Per calls them 2).
 3. 3D testis study: if most spots on a plate are mutant-dominant, "most

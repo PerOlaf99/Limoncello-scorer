@@ -290,3 +290,22 @@ def test_a_minor_variant_beside_a_large_one_is_seen():
     P.set_wt(T, pm, pm.wt)
     P.well_results(T, pm, data)
     assert pm.notes[-1].count("detection floor") == 1          # not piled up on a re-read
+
+
+def test_an_unmarked_plate_of_mostly_mutants_says_how_to_check():
+    """MIT149 P1F14 unmarked reads 78 of 78 spots mutant (its seven-band
+    standard taken as four); marked plates of mutant tissue are left alone."""
+    rng = np.random.default_rng(5)
+    T = {f"{'ABCDEFGH'[i // 12]}{i % 12 + 1:02d}": _well(0.6, rng) for i in range(96)}
+    pm, data = P.plate_model(T, [3, 4])
+    P.well_results(T, pm, data)
+    assert "Check:" in pm.notes[-1] and "not marked" in pm.notes[-1]
+    marks = {w: tuple(T[w]["_pos"]) for w in list(T)[:6]}
+    pm, data = P.plate_model(T, [3, 4], marks=marks)
+    P.well_results(T, pm, data)
+    assert not any("Check:" in n for n in pm.notes)
+    rng = np.random.default_rng(5)
+    T = {f"{'ABCDEFGH'[i // 12]}{i % 12 + 1:02d}": _well(0.0, rng) for i in range(96)}
+    pm, data = P.plate_model(T, [3, 4])
+    P.well_results(T, pm, data)
+    assert not any("Check:" in n for n in pm.notes)

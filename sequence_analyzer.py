@@ -4621,22 +4621,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 tok = list(tok[0])
             roles = ["HOM" if t in ("H", "HOM", "HOMO") else "HET" if t in ("X", "HET", "HETERO") else t
                      for t in tok]
-        length = simpledialog.askstring(
-            "Internal standard",
-            "Fragment length (bp) of the standard — the same for the four\n"
-            "CTCE duplex peaks (HOM1/HOM2/HET1/HET2).\n"
-            "Leave empty if unknown.",
-            parent=self)
-        if length is None:
-            return
+        # no length asked: a CTCE standard's bands are one fragment (one
+        # length) told apart by melting, and no engine reads a length --
+        # lengths in bp are fragment sizing's, against a ladder
         length_bp = None
-        if length.strip():
-            try:
-                length_bp = float(length.strip())
-            except ValueError:
-                messagebox.showerror("Internal standard",
-                                     f"'{length}' is not a number.")
-                return
         done, failed, pairs = [], [], []
         for pk in targets:
             try:
