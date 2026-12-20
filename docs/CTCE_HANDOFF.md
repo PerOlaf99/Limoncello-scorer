@@ -1,5 +1,51 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-20 (home): where to pick up
+
+Branch **`ctce-engine-optics`**. Code state = `777a2f0` (below) plus an
+experiment script; nothing in the GUI changed since.
+
+**Peak areas the way a hand drag makes them** (Per asked for alternatives
+to the 2nd-derivative start/end; B01 is the test, Per's drag = 1.93 %).
+Per's B01 drag spans on Ch2, raw trace, no baseline correction:
+HOM1 2144-2196 (266,670, includes the +A satellite at 2174), HOM2
+2236-2251 (4,348), HET1 2453-2463 (758), HET2 2539-2554 (1,068). (His CSV
+exports are in the home checkout only, not committed; the spans are in
+the script.)
+
+B01 MF by rule:
+
+| rule | B01 |
+|---|---|
+| engine (gen-2) | 6.3 % |
+| valley to valley | 3.1 % |
+| 2nd derivative (`777a2f0`, in the GUI) | 1.7 % |
+| FWHM, Gaussian area | 4.1 % |
+| width at 10 % / 5 % of height, flat baseline | 5.0 / 4.8 % |
+| same, sloped (valley-line) baseline | 2.9 / 3.1 % |
+| sweep 50 % -> 5 %, sloped baseline | converges by ~20 % |
+| **drag rule** (`tools/genotyping_qc/drag_rule.py`) | **1.6 %** |
+
+A flat baseline inflates small peaks sitting on a neighbour's tail; use the
+sloped one. **Drag rule**: from the apex walk down while the trace falls
+>= 1 noise/scan, on the trailing side walk over a +A satellite 8-30 scans
+behind (< 60 % of the apex), stop the trailing flank when back at the
+lift-off level + 1 noise. It matches the B01 drag (spans within a few
+scans) but **stops at a notch on split tops**:
+
+    A01 key=het   engine 49.2 %  2nd-deriv 49.0 %  drag-rule  4.0 %
+    E03 key=hom1  engine 17.4 %  2nd-deriv 13.3 %  drag-rule  1.2 %
+    G03 key=hom1  engine 18.7 %  2nd-deriv  7.6 %  drag-rule  0.9 %
+
+Next: let the walk pass dips that stay above ~50 % of the peak height,
+re-check B01 (~1.9 %) and A01/E03/G03; then plate-wide; then, if it holds,
+offer it as a Picking option next to the 2nd-derivative rule. Ask Per for
+drag spans on A01 and E03 as more targets.
+
+Also still open: CTCE review reads B01 "homozygous mutant 98 %" because
+the wild type on this plate is S2; Swap wild type works in pattern mode
+only.
+
 ## 2026-12-18 night (home): B01 low MF, text size
 
 Branch **`ctce-engine-optics`**, on top of `c485e19` (work, 15:48).
