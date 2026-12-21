@@ -366,7 +366,7 @@ class _Stub:
 
 
 def _driver(stub):
-    for name in ("_on_gen_pick", "_on_gen_motion", "_on_area_release",
+    for name in ("_on_gen_pick", "_gen_pick_at", "_on_gen_motion", "_on_area_release",
                  "_area_preview"):
         setattr(stub, name,
                 getattr(sa.LimoncelloAnalyzerApp, name).__get__(stub))

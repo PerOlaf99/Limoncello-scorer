@@ -1,5 +1,32 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-21 (home): GUI step 3 started
+
+Branch **`ctce-engine-optics`**. Zoom back / forward (Backspace,
+Shift+Backspace, mouse back / forward buttons) and a right-click menu on
+the graphs (pick / remove while picking, zoom, copy the point, reset the
+graph's alignment, save). Right-click no longer resets the view.
+**Review queue** (Auto genotyping ▸ Review queue…, Ctrl+R): J / K,
+1 / 2 / H / N, Enter accept, U undo, filters To check / No-call / Flagged /
+New allele / ...; accepted wells are saved as "reviewed".
+**Fixed:** the genotyping table's rows were hidden behind their scroll
+frame (`_scrolled`); check on the real screen.
+Details in `docs/GUI_REVIEW.md` ("Step 3, first part"); tests
+`tests/test_zoom_history.py`, `tests/test_review_queue.py`. Full suite:
+673 passed, 65 skipped. The drag-rule experiment below is untouched.
+
+**MeltScope in the GUI (explored, nothing built):** a subagent read both
+Melt repos. `varmelt/reference.py` is pure Python (no Qt) and
+`varmelt.cli.analyze_sequence_pair` runs headless, but MeltScope's own GUI
+is Qt (launch it, never embed). varmelt has no mismatch parameters, so
+heteroduplex places cannot be predicted; a single site's change classes
+are separable (GC→AT vs AT→GC), the exact base is not. No fragment with
+both a .varmelt.json and CTCE runs was found at home. Suggested first
+step, if Per wants it: a "Melting…" button next to Fragment… in the CTCE
+review (melt map of the fragment's WT + "Open in MeltScope"), varmelt
+optional; first test: rs1695 (A>G) predicted homoduplex order against the
+SNP engine's calls on the OY plate. Needs the fragment sequences/primers.
+
 ## 2026-12-20 (home): where to pick up
 
 Branch **`ctce-engine-optics`**. Code state = `777a2f0` (below) plus an

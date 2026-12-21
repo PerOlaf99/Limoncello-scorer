@@ -65,7 +65,7 @@ Automatic, for a whole plate:
 2. Mark the standard by hand in **3–5 wells spread across the plate** (different columns; the standard's spacing drifts across a plate): Manual genotyping ▸ Manual peak picking…, click the four standard peaks in each, then Manual genotyping ▸ Mark peaks as standard….
 3. Auto genotyping ▸ Semi-automatic standard… learns the plate's standard from your marks and places it in the other wells.
 4. Auto genotyping ▸ Auto-genotype sample window… calls every well. Results go to the table under the graphs, with a reason for every no-call.
-5. Double-click a call or genotype to correct it. Auto genotyping ▸ Save genotyping table… (Ctrl+S) saves the table; calls and corrections are also kept in the library/ folder.
+5. Auto genotyping ▸ Review queue… (Ctrl+R) takes you through the wells worth a look (no-calls, flagged wells, new alleles) one by one: J / K next / previous, 1 / 2 / H / N set the call, Enter accepts it. Or double-click a call or genotype to correct it. Auto genotyping ▸ Save genotyping table… (Ctrl+S) saves the table; calls and corrections are also kept in the library/ folder.
 
 With a template assay (REV3L #668 / #672) or the plate's own vote, no marks are needed:
 1. Auto genotyping ▸ Genotype plate (SNP engine)… (Ctrl+G): pick the runs, the assay and, if needed, the channels.
@@ -129,8 +129,15 @@ On the graphs
   Ctrl + drag           the same while picking peaks or measuring areas
                         (there the plain left button is the tool)
   middle-button drag    pan
-  double-click, right-click, Home      reset the view
+  double-click, Home    reset the view
+  Backspace             back to the view before (Shift+Backspace: forward);
+                        the mouse's back / forward buttons do the same
+  right-click           the graph menu: zoom back / forward / in here,
+                        reset, copy the scan and height, reset this graph's
+                        alignment, save the image; while picking also Pick
+                        the peak here and Remove the pick here
 ```
+Zoom back remembers the last 50 views (a run of wheel steps or one drag of a scroll bar is one step); it keeps the scans, so it also works after paging to other wells. Right-click on a scroll bar still resets the view.
 The view bar
 • **Graphs** — how many graphs to stack (1–12), remembered between sessions. The first selected file is shown first; graphs beyond the selection show the next files in the list, so raising Graphs adds the next file in line. Ctrl-click, Shift-click or Ctrl+A to choose which files are shown together. Beside it: which wells are on screen; in red when more are selected than fit.
 • **Zoom − / +** and **Scans from – to**: type a scan range and press Enter. The boxes always show the scans on screen.
@@ -241,7 +248,7 @@ Two click modes share the main window — the same graphs, zoom, channels and pa
 • Manual genotyping ▸ Mark peaks as standard… — marks the internal standard in every well you picked peaks in. The standard is read from the peaks you picked on the standard channel set in Auto genotyping ▸ Channel roles (standard / sample)…, so sample peaks picked in the same wells are left out (only with no picks on that channel is the channel of your last pick taken). One dialog asks the role of each peak in scan order, H homoduplex or X heteroduplex, filled in with an ordinary standard's (H H X X: HOM1, HOM2, HET1, HET2; three peaks H X X) or with the roles already marked on this run; Enter accepts, and you type only for a standard of more alleles (H H H X X X X). No length is asked: the bands are one fragment, told apart by melting, and lengths in bp belong to fragment sizing against a ladder. Marks are saved to library/ and seed auto genotyping.
 • Manual genotyping ▸ Mark standard in shown wells (also the button in the picking banner) — places the standard in every well on screen from the shape learned by Semi-automatic standard…; wells with picks but no mark are marked from their picks. Automatic marks are labelled as such in the table.
 • Manual genotyping ▸ Show marked standard wells… — lists the wells that carry a mark, i.e. what the plate will be fitted to.
-• Manual genotyping ▸ Undo last pick / measurement (Ctrl+Z) and Manual genotyping ▸ Clear picks / measurements in all wells… (it asks first; the picking bar's Clear shown wells clears only the wells on screen). To remove one particular peak: hold R and click it (if it was a standard band it is dropped from the standard too). Right-click does NOT remove — it resets the zoom.
+• Manual genotyping ▸ Undo last pick / measurement (Ctrl+Z) and Manual genotyping ▸ Clear picks / measurements in all wells… (it asks first; the picking bar's Clear shown wells clears only the wells on screen). To remove one particular peak: right-click it ▸ Remove the pick here, or hold R and click it (if it was a standard band it is dropped from the standard too).
 • Manual genotyping ▸ Tag duplex species for MF (hand picks)… (at the bottom of the menu; the CTCE review does this for a whole plate) — tags the last-picked position's peaks HOM1/HOM2/HET1/HET2 so the MF column can be filled in (below).
 • Manual genotyping ▸ Save peaks table… — CSV (Excel-ready), .xlsx or JSON; rows grouped by sample and ordered by scan, each with the call the picks add up to (call, confidence, minor fraction — the same rules as scorer.py peaks). Choose HTML report for one genotype per well. The pick table shows the call live in its last column.
 • Paging (View ▸ Page forward / Page backward, ↓ / ↑, PgDn / PgUp) works while picking; the table keeps every well you visited, so a whole run is saved in one go.
@@ -267,6 +274,7 @@ Areas and fractions
 • Auto genotyping ▸ Forget learned standard… — asks, then drops the learned or borrowed standard.
 • Auto genotyping ▸ Genotype plate (SNP engine)… (Ctrl+G) — genotypes whole runs with the SNP engine: the standard found by the plate's own agreement (“plate vote”) or placed from a template (REV3L_668, REV3L_672…), which also names alleles past 2 (“2/4”). The results fill the same table, plate map, overlay and Save. Running it again keeps your corrections.
 • Auto genotyping ▸ Auto-genotype sample window… — calls every well in the list (only your selection, if you made one). The table under the graphs shows well, call, fraction, the four duplex areas and their significance, flags and, for a no-call, the reason. Double-click a call, genotype or its IS peaks to correct them. Type any genotype (2/4, 4, 1/2…) or pick a call, with an optional note. Corrections are saved, shown in yellow, keep what the engine said, and are listed with their time in the edit window; Revert to engine undoes one. Running the engine again keeps your corrections.
+• Auto genotyping ▸ Review queue… (Ctrl+R) — a strip above the genotyping table that walks through the wells of the open runs one at a time. Each well comes to the top of the graphs, zoomed on its standard, with its table row marked and the reason it is in the queue (no-call, its flags, a new allele). The list on the left chooses which wells: To check (no-call, flagged or new allele, not yet answered; the default), No-call, Flagged, New allele, Not reviewed, Edited, All. Keys: J / K next / previous well; 1 hom 1, 2 hom 2, H het 1/2, N no-call; E or F2 the full editor (for 2/4 and a note); Enter accepts the call as it is; U undoes the last answer, back through the session; Esc closes the strip. Setting a call goes on to the next well. An answer is a correction like a double-click (yellow, kept with what the engine said, in the history); an accept is noted in the history as "accepted" and saved as reviewed in the library, so the well leaves To check, also after a restart and after genotyping again as long as the engine's answer is the same. The counter says how many of the list are done.
 • Auto genotyping ▸ Channel roles (standard / sample)… — which channel holds the standard and which the sample. A wrong pair does not fail loudly — it scores the sample as the standard — so both on one channel is refused.
 • Auto genotyping ▸ Minimum minor allele for a het… — the smallest minor-allele fraction counted as a heterozygote (0 = the engine's own rule). A smaller second band is reported but not called het. Remembered with the plate.
 • Auto genotyping ▸ Save genotyping table… (Ctrl+S) — everything the table shows, as CSV / .xlsx / JSON, with the genotype, the engine's answer for corrected wells and the edit history.
@@ -441,10 +449,12 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   Space                    start / stop the auto-tour (not while typing)
   Delete                   hide the selected files from the list
   Home                     reset the view (not while typing)
+  Backspace                zoom back (Shift+Backspace: forward; also the
+                           mouse's back / forward buttons)
   Alt+← / Alt+→            slide the graph under the mouse one scan
                            (Alt+Shift: ten); Alt+Home resets it
   Ctrl+Z                   undo the last pick or measurement
-  R + click                remove that picked peak
+  R + click                remove that picked peak (or right-click ▸ Remove)
   Enter (Scans boxes)      zoom to the typed scan range
   Ctrl+O                   add a data folder    Ctrl+Q   quit
   drop folders on window   add those runs (dragged from the file manager)
@@ -452,6 +462,8 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   Ctrl+Shift+S             save the graph image Ctrl+E   export base-call peaks
   Ctrl+P                   plate map on / off   F5       redraw
   Ctrl+G                   genotype plate (SNP engine)
+  Ctrl+R                   review queue; then J / K, 1 2 H N, E / F2,
+                           Enter accept, U undo, Esc close
   Ctrl+/                   list of keyboard shortcuts
   Esc / Ctrl+W             close a dialog (F1 in a dialog opens this manual)
   F10 / Alt+letter         open the menus (the underlined letter), arrows to move
@@ -464,7 +476,8 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   drag (Ctrl+drag while picking)       zoom to a range
   Shift + drag                         slide that graph (alignment)
   middle-drag                          pan
-  double-click / right-click           reset the view
+  double-click                         reset the view
+  right-click                          the graph menu
 ```
 In this manual: Ctrl+F jumps to the search box; Enter finds the next match.
 Help ▸ Keyboard shortcuts… lists all of them in one table."""),

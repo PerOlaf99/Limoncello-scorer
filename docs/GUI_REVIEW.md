@@ -30,7 +30,7 @@ show the GUI before step 1, and the `after_step1_*` files after it.
 |---|---|---|
 | 1 | Quick fixes (confirmations, shortcuts, wrapping toolbars, slimmer look) | **done**, `e3628e5` on `main` |
 | 2 | One result set: Genotype plate → table, plate map, overlay, export; "2/4" calls; edit history; docked plate map | **done on branch `gui-step2-wip`** (tests `tests/test_one_result_set.py`); check on a real #668 run, then merge |
-| 3 | Review: review queue, answer-key comparison, right-click menu, full undo | to do |
+| 3 | Review: review queue, answer-key comparison, right-click menu, full undo | **started 2026-12-21**: zoom back / forward, the graph menu and the review queue done (below); answer key, session-wide undo to do |
 | 4 | Scale: project file, background jobs, batch runs, reports | to do |
 
 ### Step 1, done (`e3628e5`, tests `tests/test_gui_basics.py`)
@@ -251,6 +251,64 @@ summary here):
 - Empty view: the nature photo is on by default again (Per liked it).
 - Tests: `tests/test_gui_coherence.py` (smoothing, Colors box / Ch5, folder
   picker pick / quit / cancel with a fake zenity, run colours).
+
+### Step 3, first part (2026-12-21): zoom history and the graph menu
+
+Tests `tests/test_zoom_history.py` (9).
+- **Zoom back / forward:** Backspace / Shift+Backspace, the mouse's back /
+  forward buttons (8 / 9), View ▸ Zoom back / Zoom forward, and the graph
+  menu. Up to 50 views (`ZOOM_HISTORY`). A view is kept as the reference-scan
+  window + the Y fraction (`_view_state`), so it survives a redraw, a page
+  change or a re-alignment. A burst of wheel steps, one scroll-bar drag or a
+  Shift+wheel pan within 0.8 s is one step (`_remember_view(kind)`); box
+  zoom, the Scans box, Reset, a middle-drag pan are one step each. A new zoom
+  after going back drops the forward steps. Backspace does nothing while a
+  text field has focus.
+- **Alt+← stays with alignment** (nudge the graph under the mouse), as
+  before; the review's question "settle Alt+←" is settled that way.
+- **Right-click on a graph opens a menu** (`_plot_menu_items`, a list the
+  tests read; `_plot_context_menu` pops it up) instead of resetting the
+  view: a header with run/well, scan and height; while picking, Pick the
+  peak here / Remove the pick here (`_gen_pick_at`, shared with the click
+  and with R+click, which still works); Zoom back / forward / in here,
+  Reset view (greyed when there is nothing to do); Copy scan and height
+  (tab-separated, with run/well); Reset this graph's alignment when it is
+  shifted; Save graph image…. The picking hover readout is hidden when the
+  menu opens (the old "readout left on screen" bug). Right-click on a scroll
+  bar still resets.
+- Manual, Keyboard shortcuts list, ⓘ tooltip and the Reset view tooltip say
+  so.
+
+**Review queue** (Auto genotyping ▸ Review queue…, Ctrl+R; tests
+`tests/test_review_queue.py`, 6):
+- a strip above the genotyping table (`_rq_build_strip`), no new window;
+  filters `REVIEW_FILTERS`: To check (no-call / flagged / new allele and
+  not answered, the default), No-call, Flagged, New allele, Not reviewed,
+  Edited, All (`in_review`, `review_reasons`, module level);
+- the list of (run, well) is fixed when the queue starts or the filter
+  changes, so an answered well does not vanish under the cursor;
+- each well goes to the top of the graphs (`_show_geno_row`, the old
+  `_geno_row_select` navigation), zoomed on its standard ±60 % of its span,
+  its row marked; the strip says n of N, done count, call and why;
+- keys (`_rq_key`, window-level, not while typing, not in dialogs, Enter
+  left to the folder / file lists): J / K, 1 / 2 / H / N (`REVIEW_KEYS`), E
+  or F2 the full editor, Enter accept, U undo (a stack of row snapshots,
+  `_REVIEW_FIELDS`), Esc close;
+- a set call is a correction as before (`record_edit`, yellow, history,
+  library `label_source` "edited"); Enter adds an "accepted" history entry
+  and `reviewed` (time), library `label_source` "reviewed"; `_keep_edits`
+  keeps `reviewed` over a re-run when the engine's answer is unchanged.
+
+**Bug found on the way:** `_scrolled` grids a widget into a container
+frame created after it (the genotyping table: tree child of the table
+frame, gridded into `box`), so the container sat above the tree in the
+stacking order and **hid every row and heading** (seen under xvfb; check
+on the real screen whether the table was empty for you). `_scrolled` now
+lifts the widget over its container.
+
+Still in step 3: answer-key ✓/✗ in the GUI (and as a queue filter),
+session-wide undo / redo, Mark as standard from the graph menu, the
+plate's median trace of the same call drawn behind the queued well.
 
 ## Report 1: layout and visual design
 

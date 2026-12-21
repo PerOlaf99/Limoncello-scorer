@@ -228,8 +228,8 @@ BUTTON_HELP = {
                 "the window, View → Baseline window…; 101 scans) off every "
                 "trace. A peak-area drag then measures the corrected trace "
                 "too, and drags already made are measured again.",
-    "reset view": "Back to the whole trace, unzoomed (Home key, double-click "
-                  "or right-click on a graph).",
+    "reset view": "Back to the whole trace, unzoomed (Home key or "
+                  "double-click on a graph). Backspace goes back one view.",
     # picking banner
     "exit (esc)": "Leave peak picking / area measuring and go back to viewing.",
     "clear shown wells": "Remove the picks or measurements of the wells shown now.",
@@ -418,6 +418,54 @@ def is_edited(row) -> bool:
     return bool(row.get("edited") or row.get("label_source") == "edited")
 
 
+# Review queue (Auto genotyping ▸ Review queue…): which wells to go through.
+REVIEW_FILTERS = ("To check", "No-call", "Flagged", "New allele",
+                  "Not reviewed", "Edited", "All")
+# keys in the queue -> what they set (allele numbers, or a scorer call)
+REVIEW_KEYS = {"1": "1", "2": "2", "h": "1/2", "n": "no-call"}
+# what an undo in the queue puts back
+_REVIEW_FIELDS = ("call", "genotype", "edited", "label_source", "history",
+                  "engine_call", "engine_genotype", "reviewed")
+
+
+def is_reviewed(row) -> bool:
+    """True once the operator accepted or corrected this well's call."""
+    return bool((row or {}).get("reviewed")) or is_edited(row)
+
+
+def review_reasons(row) -> List[str]:
+    """Why a well is worth a second look: no-call, its flags, a new allele."""
+    row = row or {}
+    out = []
+    cls = plate_class(row)
+    if cls in ("nocall", "unscored"):
+        out.append("no-call")
+    flags = (row.get("flags") or "").strip()
+    if flags:
+        out.append(f"flagged: {flags}")
+    if cls == "new":
+        out.append(f"new allele ({genotype_of(row)})")
+    return out
+
+
+def in_review(row, which: str = "To check") -> bool:
+    """Does *row* belong in the review queue under filter *which*?"""
+    cls = plate_class(row)
+    if which == "All":
+        return True
+    if which == "Edited":
+        return is_edited(row)
+    if which == "Not reviewed":
+        return not is_reviewed(row)
+    if which == "No-call":
+        return cls in ("nocall", "unscored")
+    if which == "Flagged":
+        return bool(((row or {}).get("flags") or "").strip())
+    if which == "New allele":
+        return cls == "new"
+    return bool(review_reasons(row)) and not is_reviewed(row)       # To check
+
+
 def record_edit(row: dict, what: str, before: str, after: str, note: str = "") -> None:
     """Log one operator change on *row*: the engine's answer is kept the
     first time (``engine_call`` / ``engine_genotype``) so Revert can go back
@@ -467,6 +515,14 @@ def _scrolled(parent, widget, x=True, y=True):
     parent.grid_rowconfigure(0, weight=1)
     parent.grid_columnconfigure(0, weight=1)
     widget.grid(row=0, column=0, sticky="nsew", in_=parent)
+    if widget.master is not parent:
+        # a sibling created before *parent* sits below it in the stacking
+        # order, so *parent*'s background would hide it (the genotyping
+        # table showed no rows at all): raise it over its container
+        try:
+            widget.lift(parent)
+        except tk.TclError:
+            pass
     if y:
         vs = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=widget.yview)
         vs.grid(row=0, column=1, sticky="ns")
@@ -606,6 +662,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.bind("<Alt-Shift-Left>", lambda e: self._nudge(-10))
         self.bind("<Alt-Shift-Right>", lambda e: self._nudge(10))
         self.bind("<Alt-Home>", lambda e: self._reset_alignment("hover"))
+        # zoom history; Alt+← stays with alignment (above), as it always was
+        self.bind("<BackSpace>", lambda e: self._zoom_key(e, back=True))
+        self.bind("<Shift-BackSpace>", lambda e: self._zoom_key(e, back=False))
         self.bind("<Control-z>", self._undo_key)
         self.bind("<Control-Z>", self._undo_key)
         # the shortcuts every desktop program has (shown beside the menu items)
@@ -618,6 +677,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                           (("<Control-e>", "<Control-E>"), self.export_peaks),
                           (("<Control-p>", "<Control-P>"), lambda: self.toggle_plate_map()),
                           (("<Control-g>", "<Control-G>"), self.genotype_plate_dialog),
+                          (("<Control-r>", "<Control-R>"), self.review_queue),
                           (("<Control-q>", "<Control-Q>"), self._on_close),
                           (("<Control-plus>", "<Control-equal>", "<Control-KP_Add>"),
                            lambda: self._text_size_step(1)),
@@ -789,6 +849,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # range. One model drives every visible graph plus the axis bars.
         self._view_x = [0.0, 1.0]
         self._view_y = [0.0, 1.0]
+        self._zoom_back: list = []     # earlier views (see _remember_view)
+        self._zoom_fwd: list = []
         self._plot_axes: List = []
         self._full_xlim = None
         self._full_ylim = None
@@ -1113,7 +1175,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         ("Text size larger / smaller / normal", "Ctrl+= / Ctrl+- / Ctrl+0"),
         ("Next / previous page of graphs", "PgDn / PgUp, ↓ / ↑, ← / →"),
         ("Start / stop the tour", "Space"),
-        ("Reset zoom", "Home, double-click or right-click a graph"),
+        ("Reset zoom", "Home or double-click a graph"),
+        ("Zoom back / forward", "Backspace / Shift+Backspace, mouse back / forward buttons"),
+        ("Graph menu (zoom, pick, remove, copy, align)", "right-click a graph"),
         ("Zoom at the cursor", "mouse wheel (Ctrl: Y, Shift: pan)"),
         ("Zoom one axis", "wheel over the axis bar; double-click it resets"),
         ("Zoom to a box", "drag (Ctrl+drag while picking)"),
@@ -1121,8 +1185,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
         ("Slide one graph (alignment)", "Shift+drag"),
         ("Align the graph under the mouse", "Alt+← / Alt+→ (Shift: 10 scans), Alt+Home resets"),
         ("Undo last pick", "Ctrl+Z (while picking)"),
-        ("Remove a pick", "hold R and click it"),
+        ("Remove a pick", "right-click it ▸ Remove, or hold R and click it"),
         ("Correct a call", "double-click the call, genotype or IS peaks"),
+        ("Review queue", "Ctrl+R; then J / K next / previous, 1 2 H N set the call, "
+                         "E or F2 edit, Enter accept, U undo, Esc close"),
         ("List the files of a run", "Enter or double-click (Data folders)"),
         ("Pick several wells", "Ctrl-click / Shift-click (Samples list)"),
         ("Hide selected samples", "Delete (in the Samples list)"),
@@ -1165,7 +1231,9 @@ class LimoncelloAnalyzerApp(tk.Tk):
         return "break"
 
     def _on_escape(self, event=None):
-        if self._busy:
+        if self._rq_active() and not self._busy and not self._typing():
+            self.review_queue_close()
+        elif self._busy:
             self._cancel = True
             self.status_var.set("Cancelling…")
         elif self._zoomed:
@@ -1280,6 +1348,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
                            accelerator="Space")
         view_m.add_command(label="Reset view (X & Y)", command=self._reset_zoom,
                            accelerator="Home")
+        view_m.add_command(label="Zoom back", command=self.zoom_back,
+                           accelerator="Backspace")
+        view_m.add_command(label="Zoom forward", command=self.zoom_forward,
+                           accelerator="Shift+Backspace")
         view_m.add_command(label="Redraw", command=self.redraw, accelerator="F5")
         view_m.add_command(label="Full screen", command=self._toggle_zoom,
                            accelerator="F11")
@@ -1375,6 +1447,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         auto_m.add_command(label="Minimum minor allele for a het…",
                            command=self.auto_genotype_min_frac)
         auto_m.add_separator()
+        auto_m.add_command(label="Review queue…", command=self.review_queue,
+                           accelerator="Ctrl+R")
         auto_m.add_command(label="Save genotyping table…",
                            command=self.auto_genotype_save, accelerator="Ctrl+S")
         auto_m.add_command(label="Export library for ML…",
@@ -1748,10 +1822,10 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.fig = Figure(figsize=(9, 7), dpi=dpi, facecolor="#FFFFFF")
         self.canvas = FigureCanvasTkAgg(self.fig, master=plotf)
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
-        self.canvas.get_tk_widget().bind("<Button-3>", self._on_right_click)
         # On the graphs themselves: wheel zooms at the cursor (Ctrl: Y,
         # Shift: pan), drag zooms a box (Ctrl+drag while picking), middle-drag
-        # pans, double-click resets.
+        # pans, double-click resets, right-click opens the graph menu, the
+        # mouse's back / forward buttons step through the zoom history.
         self.canvas.mpl_connect("resize_event", self._on_canvas_resize)
         self.canvas.mpl_connect("scroll_event", self._on_plot_scroll)
         self.canvas.mpl_connect("button_press_event", self._on_plot_press)
@@ -1918,7 +1992,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
             "On the graphs:\n"
             "  wheel = zoom at the cursor    Ctrl+wheel = zoom Y    Shift+wheel = pan\n"
             "  drag = zoom to a box (Ctrl+drag while picking peaks)\n"
-            "  middle-drag = pan    double-click / right-click / Home = reset"))
+            "  middle-drag = pan    double-click / Home = reset\n"
+            "  Backspace = zoom back (Shift: forward)    right-click = graph menu"))
 
     def _sync_y_scale_cb(self):
         cb = getattr(self, "_y_scale_cb", None)
@@ -3430,7 +3505,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self._below_refresh()          # the pick table takes the slot
         self.status_var.set("Manual peak picking — click each peak you want "
                             "(Ctrl+drag zooms), page on with ↓ / ↑ and pick the "
-                            "next wells. R+click removes a pick; Esc leaves.")
+                            "next wells. R+click (or right-click ▸ Remove) removes a pick; Esc leaves.")
         self.redraw()
 
     def toggle_area_picking(self):
@@ -3847,21 +3922,28 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if hit is None:
             return
         i, _ax, xs, vs = hit
-        paths = self._gen_paths()
-        if not (0 <= i < len(paths)):
+        if not (0 <= i < len(self._gen_paths())):
             return
-        path = paths[i]
         if self.area_mode:
             # arm a span on this subplot; _on_area_release commits it
             self._area_drag = {"i": i, "start": int(round(xs)),
                                "stop": int(round(xs))}
             return
+        self._gen_pick_at(i, xs, vs, remove=getattr(self, "_remove_mod", False))
+
+    def _gen_pick_at(self, i, xs, vs, remove=False):
+        """Pick (or with *remove*, take out) the peak at scan *xs*, height
+        *vs* of graph *i*: the left click, hold-R click and the graph menu."""
+        paths = self._gen_paths()
+        if not (0 <= i < len(paths)):
+            return
+        path = paths[i]
         try:
             pk = self._ensure_picker(path)
         except Exception as e:
             self.status_var.set(f"Could not load {path.name}: {e}")
             return
-        if self._remove_mod:
+        if remove:
             gone = pk.remove_at(xs, col=self._gen_lock_col(), vol=vs)
             if gone is None:
                 self.status_var.set(f"No picked peak near that scan on "
@@ -5480,6 +5562,11 @@ class LimoncelloAnalyzerApp(tk.Tk):
             old = index.get((r.get("run"), r.get("well")))
             if old is None:
                 old = ((self._library_wells(r["run"]) or {}).get(r["well"]) or {}).get("result")
+            if old and old.get("reviewed") and not is_edited(old):
+                if (old.get("call"), genotype_of(old)) == (r.get("call"), genotype_of(r)):
+                    r["reviewed"] = old["reviewed"]
+                    r["history"] = list(old.get("history") or [])
+                continue
             if not old or not is_edited(old):
                 continue
             r["engine_call"], r["engine_genotype"] = r.get("call", ""), genotype_of(r)
@@ -6202,6 +6289,335 @@ class LimoncelloAnalyzerApp(tk.Tk):
             win.destroy()
         except tk.TclError:
             pass
+
+    # ------------------------------------------------------ review queue
+    # Auto genotyping ▸ Review queue… (Ctrl+R): a strip above the genotyping
+    # table walks through the wells worth a second look.  J / K next /
+    # previous, 1 / 2 / H / N set the call (hom 1, hom 2, het 1/2, no-call),
+    # E or F2 the full editor (for 2/4 and the like), Enter accepts the
+    # engine's call, U undoes the last step, Esc closes the strip.  The list
+    # is fixed when the queue starts (or the filter changes), so a well does
+    # not vanish under the cursor when it is answered.
+    def _rq_rows_by_key(self):
+        return {(r.get("run"), r.get("well")): r
+                for r in (getattr(self, "_geno_rows", None) or [])}
+
+    def review_queue(self, which=None):
+        """Open the review queue over the genotyping table."""
+        if getattr(self, "genotyping_active", False):
+            self.exit_genotyping_picking()
+        if getattr(self, "_auto_tree", None) is None:
+            self._build_auto_table()
+        rows = getattr(self, "_geno_rows", None) or []
+        if not rows:
+            messagebox.showinfo(
+                "Review queue", "Nothing genotyped to review yet.\n"
+                "Run Auto genotyping ▸ Genotype plate… (Ctrl+G) first.")
+            return None
+        rq = getattr(self, "_rq", None) or {"undo": []}
+        rq["filter"] = which or rq.get("filter") or "To check"
+        self._rq = rq
+        self._below_mode = "geno"
+        self._rq_build_strip()
+        self._rq_refilter(rq["filter"])
+        return rq
+
+    def _rq_refilter(self, which):
+        rq = self._rq
+        rq["filter"] = which
+        shown = {Path(p).parent.name for p in (self.files or [])}
+        rows = [r for r in (self._geno_rows or [])
+                if (not shown or r.get("run") in shown) and in_review(r, which)]
+        rq["keys"] = [(r.get("run"), r.get("well")) for r in rows]
+        rq["pos"] = 0
+        try:
+            self._rq_filter_cb.set(which)
+        except (AttributeError, tk.TclError):
+            pass
+        if not rq["keys"]:
+            self._rq_info.set(f"{which}: nothing to go through. "
+                              "Pick another list on the left, or Esc to close.")
+            self.status_var.set(f"Review queue ({which}): no wells.")
+            return
+        self._rq_show()
+
+    def _rq_build_strip(self):
+        old = getattr(self, "_rq_strip", None)
+        tbl = getattr(self, "_auto_table", None)
+        try:
+            if old is not None and old.winfo_exists() and old.master is tbl:
+                return
+        except tk.TclError:
+            pass
+        strip = tk.Frame(tbl, background="#EAF2D3", padx=4, pady=2)
+        kids = tbl.pack_slaves()
+        strip.pack(fill=tk.X, padx=2, pady=(2, 0), before=kids[0] if kids else None)
+        tk.Label(strip, text="Review", background="#EAF2D3",
+                 font="LimBold").pack(side=tk.LEFT, padx=(2, 4))
+        cb = ttk.Combobox(strip, state="readonly", width=12, values=REVIEW_FILTERS)
+        cb.set(self._rq.get("filter", "To check"))
+        cb.pack(side=tk.LEFT)
+        cb.bind("<<ComboboxSelected>>",
+                lambda _e: (self._rq_refilter(cb.get()),
+                            self.canvas.get_tk_widget().focus_set()))
+        self._rq_filter_cb = cb
+        # packed from the right: they read ◀ K · J ▶ · Accept · Undo · ✕
+        for text, cmd, tip in (
+                ("✕", self.review_queue_close, "Close the review queue (Esc)"),
+                ("Undo U", self._rq_undo, "Undo the last answer (U)"),
+                ("Accept ↵", self._rq_accept, "The call stands (Enter)"),
+                ("J ▶", lambda: self._rq_step(1), "Next well (J)"),
+                ("◀ K", lambda: self._rq_step(-1), "Previous well (K)")):
+            b = ttk.Button(strip, text=text, command=cmd, width=len(text) + 1)
+            b.pack(side=tk.RIGHT, padx=1)
+            ToolTip(b, lambda t=tip: t)
+        self._rq_info = tk.StringVar(value="")
+        info = tk.Label(strip, textvariable=self._rq_info, background="#EAF2D3",
+                        anchor="w")
+        info.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=6)
+        ToolTip(info, lambda: "J / K next / previous well · 1 hom 1 · 2 hom 2 · H het 1/2 · "
+                      "N no-call · E or F2 the full editor (2/4, a note) · "
+                      "Enter accept · U undo · Esc close")
+        self._rq_strip = strip
+        if not getattr(self, "_rq_bound", False):
+            for seq in ("<KeyPress-j>", "<KeyPress-k>", "<KeyPress-J>", "<KeyPress-K>",
+                        "<KeyPress-1>", "<KeyPress-2>", "<KeyPress-h>", "<KeyPress-H>",
+                        "<KeyPress-n>", "<KeyPress-N>", "<KeyPress-e>", "<KeyPress-E>",
+                        "<KeyPress-u>", "<KeyPress-U>", "<F2>", "<Return>", "<KP_Enter>"):
+                self.bind(seq, self._rq_key, add="+")
+            self._rq_bound = True
+
+    def review_queue_close(self):
+        strip = getattr(self, "_rq_strip", None)
+        self._rq_strip = None
+        if strip is not None:
+            try:
+                strip.destroy()
+            except tk.TclError:
+                pass
+        if getattr(self, "_rq", None) is not None:
+            self._rq = None
+            self.status_var.set("Review queue closed.")
+
+    def _rq_active(self):
+        strip = getattr(self, "_rq_strip", None)
+        try:
+            return (getattr(self, "_rq", None) is not None and strip is not None
+                    and strip.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def _rq_key(self, event):
+        if not self._rq_active() or self._typing():
+            return None
+        if getattr(self, "_auto_edit_win", None) is not None:
+            return None
+        w = getattr(event, "widget", None)
+        if w is not None and w is not self and not str(w).startswith(str(self.canvas.get_tk_widget())):
+            try:
+                if w.winfo_toplevel() is not self:
+                    return None                  # a dialog's own keys
+            except (tk.TclError, AttributeError):
+                return None
+            if w in (getattr(self, "folder_list", None), getattr(self, "file_list", None)) \
+                    and event.keysym in ("Return", "KP_Enter"):
+                return None                      # Enter opens runs / files there
+        k = event.keysym.lower() if len(event.keysym) == 1 else event.keysym
+        if k == "j":
+            self._rq_step(1)
+        elif k == "k":
+            self._rq_step(-1)
+        elif k in REVIEW_KEYS:
+            self._rq_set(REVIEW_KEYS[k])
+        elif k in ("e", "F2"):
+            self._rq_edit()
+        elif k in ("Return", "KP_Enter"):
+            self._rq_accept()
+        elif k == "u":
+            self._rq_undo()
+        else:
+            return None
+        return "break"
+
+    def _rq_current(self):
+        rq = getattr(self, "_rq", None)
+        if not rq or not rq.get("keys"):
+            return None, None
+        key = rq["keys"][rq["pos"]]
+        return key, self._rq_rows_by_key().get(key)
+
+    def _rq_step(self, d):
+        rq = getattr(self, "_rq", None)
+        if not rq or not rq.get("keys"):
+            return
+        n = len(rq["keys"])
+        new = rq["pos"] + d
+        if not 0 <= new < n:
+            self.status_var.set("End of the review queue." if d > 0
+                                else "Start of the review queue.")
+            return
+        rq["pos"] = new
+        self._rq_show()
+
+    def _rq_show(self):
+        """Bring the current well to the top of the graphs, zoomed on its
+        standard, mark its table row and say why it is in the queue."""
+        rq = self._rq
+        key, row = self._rq_current()
+        if row is None:
+            self._rq_info.set(f"{key[1] if key else '?'}: no longer in the table")
+            return
+        self._show_geno_row(row)
+        tree, iid = self._auto_tree, self._auto_iids.get(key)
+        if tree is not None and iid is not None:
+            self._geno_selecting = True
+            try:
+                tree.selection_set(iid)
+                tree.see(iid)
+            except tk.TclError:
+                pass
+            finally:
+                self._geno_selecting = False
+            self._geno_programmatic = (iid,)
+        std = self._std_scans_of(row)
+        if std and self._plot_axes and self._full_xlim is not None:
+            lo, hi = min(std), max(std)
+            pad = max(60.0, 0.6 * (hi - lo))
+            self._zoom_to_scans(self._to_ref(0, lo - pad), self._to_ref(0, hi + pad))
+        done = sum(1 for k in rq["keys"] if is_reviewed(self._rq_rows_by_key().get(k)))
+        why = ", ".join(x for x in review_reasons(row)
+                        if not (x == "no-call" and not genotype_of(row)))
+        state = " · ✎ corrected" if is_edited(row) else (
+            " · ✓ accepted" if row.get("reviewed") else "")
+        geno = genotype_of(row) or row.get("call") or "no-call"
+        self._rq_info.set(
+            f"{rq['pos'] + 1} of {len(rq['keys'])} ({done} done) · {row.get('well')} "
+            f"· {geno}" + (f" · {why}" if why else "") + state
+            + "   ·   1 2 H N set · E edit")
+
+    def _show_geno_row(self, row):
+        """Put *row*'s well at the top of the graphs (see _geno_row_select)."""
+        well = row.get("well", "")
+        path = self._path_for_run_well(row.get("run"), well)
+        if path is None:
+            self.status_var.set(f"{well or 'That well'}'s trace is not open in this window.")
+            return False
+        n = self._graph_count()
+        current = [Path(p) for p in (getattr(self, "selected", None) or [])]
+        if path in current:
+            window = [path] + [p for p in current if p != path][:n - 1]
+        else:
+            files = [Path(p) for p in (getattr(self, "files", None) or [])]
+            if path in files:
+                k = files.index(path)
+                window = [files[(k + j) % len(files)] for j in range(n)]
+            else:
+                window = [path] + current[:n - 1]
+        if window == current:
+            return True
+        self.selected = window
+        idxs = []
+        for p in window:
+            for i, q in enumerate(getattr(self, "files", None) or []):
+                if Path(q) == p:
+                    idxs.append(i)
+                    break
+        if idxs:
+            try:
+                self.file_list.selection_clear(0, tk.END)
+                for i in idxs:
+                    self.file_list.selection_set(i)
+                self.file_list.see(idxs[0])
+            except tk.TclError:
+                pass
+            self.cycle_pos = idxs[0]
+        self.redraw()
+        return True
+
+    @staticmethod
+    def _rq_snapshot(row):
+        return {k: (list(row[k]) if isinstance(row.get(k), list) else row[k])
+                for k in _REVIEW_FIELDS if k in row}
+
+    def _rq_commit(self, row, label_source):
+        self._adopt_row(row)
+        self._library_store_results([row], label_source=label_source)
+        self._sync_geno_table()
+
+    def _rq_set(self, text, note=""):
+        """Set the current well's call from the queue, then go on."""
+        key, row = self._rq_current()
+        if row is None:
+            return
+        parsed = self._parse_genotype_entry(text)
+        if parsed is None:
+            return
+        call, geno = parsed
+        if (call, geno) == (row.get("call", ""), genotype_of(row)):
+            self._rq_accept()
+            return
+        self._rq["undo"].append((key, self._rq_snapshot(row)))
+        before = genotype_of(row) or row.get("call", "") or "no-call"
+        record_edit(row, "genotype", before, geno or call, note or "review queue")
+        row["call"], row["genotype"] = call, geno
+        row["reviewed"] = datetime.now().isoformat(timespec="seconds")
+        self._rq_commit(row, "edited")
+        self.status_var.set(f"{key[1]}: {before} → {geno or call}")
+        self._rq_advance()
+
+    def _rq_accept(self):
+        """Enter: the call stands as it is; noted in the history."""
+        key, row = self._rq_current()
+        if row is None:
+            return
+        self._rq["undo"].append((key, self._rq_snapshot(row)))
+        now = datetime.now().isoformat(timespec="seconds")
+        g = genotype_of(row) or row.get("call", "") or "no-call"
+        row["history"] = list(row.get("history") or []) + [
+            {"time": now, "what": "accepted", "from": g, "to": g, "note": "review queue"}]
+        row["reviewed"] = now
+        self._rq_commit(row, "edited" if is_edited(row) else "reviewed")
+        self.status_var.set(f"{key[1]}: {g} accepted")
+        self._rq_advance()
+
+    def _rq_advance(self):
+        rq = self._rq
+        if rq["pos"] + 1 < len(rq["keys"]):
+            rq["pos"] += 1
+            self._rq_show()
+        else:
+            self._rq_show()
+            done = sum(1 for k in rq["keys"] if is_reviewed(self._rq_rows_by_key().get(k)))
+            self.status_var.set(f"End of the review queue: {done} of "
+                                f"{len(rq['keys'])} done. Save table… (Ctrl+S) to export.")
+
+    def _rq_undo(self):
+        rq = getattr(self, "_rq", None)
+        if not rq or not rq["undo"]:
+            self.status_var.set("Nothing to undo in the review queue.")
+            return
+        key, snap = rq["undo"].pop()
+        row = self._rq_rows_by_key().get(key)
+        if row is None:
+            return
+        for k in _REVIEW_FIELDS:
+            if k in snap:
+                row[k] = snap[k]
+            else:
+                row.pop(k, None)
+        src = row.get("label_source") or "engine"
+        self._rq_commit(row, src)
+        if key in rq["keys"]:
+            rq["pos"] = rq["keys"].index(key)
+        self._rq_show()
+        self.status_var.set(f"{key[1]}: undone ({genotype_of(row) or row.get('call') or 'no-call'})")
+
+    def _rq_edit(self):
+        """E / F2: the full genotype editor for the current well."""
+        key, _row = self._rq_current()
+        iid = (getattr(self, "_auto_iids", None) or {}).get(key)
+        if iid is not None:
+            self._auto_edit_call_at(int(iid))
 
     def _auto_edit_is_at(self, i, event=None):
         """Build the standard-editor dialog for table row *i*.
@@ -7626,15 +8042,100 @@ class LimoncelloAnalyzerApp(tk.Tk):
         return None
 
     def _on_right_click(self, _evt=None):
-        """Right-click on the plot/axis bars resets the shared view."""
+        """Right-click on an axis bar resets the shared view (on the graphs
+        themselves it opens the context menu, see _plot_context_menu)."""
         self._reset_zoom()
         return "break"
 
+    # --- zoom history: Backspace / Shift+Backspace, mouse back / forward ---
+    # A view is kept as the reference-scan window on screen plus the Y view
+    # fraction, so it survives a redraw, a page change or a re-alignment
+    # (the fractions of _full_xlim would not).  A burst of wheel steps, or
+    # one scroll-bar drag, is one step back.
+    ZOOM_HISTORY = 50
+    ZOOM_BURST_S = 0.8
+
+    def _view_state(self):
+        if self._full_xlim is None or not self._plot_axes:
+            return None
+        lo, hi = self._ref_window()
+        return (float(lo), float(hi), float(self._view_y[0]), float(self._view_y[1]))
+
+    @staticmethod
+    def _same_view(a, b):
+        if a is None or b is None:
+            return a is b
+        span = max(1e-9, abs(a[1] - a[0]))
+        return (abs(a[0] - b[0]) < 1e-3 * span and abs(a[1] - b[1]) < 1e-3 * span
+                and abs(a[2] - b[2]) < 1e-4 and abs(a[3] - b[3]) < 1e-4)
+
+    def _remember_view(self, kind="jump"):
+        """Called just before the view changes.  *kind* other than "jump"
+        (a wheel axis, a scroll bar, a pan) is folded into one step while
+        the same kind keeps coming within ZOOM_BURST_S."""
+        import time
+        st = self._view_state()
+        if st is None:
+            return
+        now = time.monotonic()
+        last_kind, last_t = getattr(self, "_zoom_last", (None, 0.0))
+        self._zoom_last = (kind, now)
+        if kind != "jump" and kind == last_kind and now - last_t < self.ZOOM_BURST_S:
+            return
+        back = self._zoom_back
+        if back and self._same_view(back[-1], st):
+            return
+        back.append(st)
+        del back[:-self.ZOOM_HISTORY]
+        self._zoom_fwd.clear()
+
+    def _set_view_state(self, st):
+        x0, x1 = self._full_xlim
+        span = max(1e-9, x1 - x0)
+        f0 = min(max(0.0, (st[0] - x0) / span), 1.0)
+        f1 = min(max(f0 + 1e-6, (st[1] - x0) / span), 1.0)
+        self._view_x[:] = [f0, f1]
+        self._view_y[:] = [st[2], st[3]]
+        self._zoom_last = (None, 0.0)
+        self._apply_zoom()
+
+    def _zoom_step(self, back=True):
+        src, dst = ((self._zoom_back, self._zoom_fwd) if back
+                    else (self._zoom_fwd, self._zoom_back))
+        cur = self._view_state()
+        if cur is None:
+            return "break"
+        while src and self._same_view(src[-1], cur):
+            src.pop()                    # a step that changed nothing
+        if not src:
+            self.status_var.set("No earlier view." if back else "No later view.")
+            return "break"
+        dst.append(cur)
+        st = src.pop()
+        self._set_view_state(st)
+        self.status_var.set(f"{'Back' if back else 'Forward'} to scans "
+                            f"{st[0]:.0f}–{st[1]:.0f}   ({len(self._zoom_back)} back, "
+                            f"{len(self._zoom_fwd)} forward)")
+        return "break"
+
+    def zoom_back(self):
+        return self._zoom_step(back=True)
+
+    def zoom_forward(self):
+        return self._zoom_step(back=False)
+
+    def _zoom_key(self, event, back):
+        if self._typing():
+            return None
+        return self._zoom_step(back=back)
+
     def _reset_axis(self, axis):
+        self._remember_view()
         (self._view_x if axis == "x" else self._view_y)[:] = [0.0, 1.0]
         self._apply_zoom()
 
     def _reset_zoom(self):
+        self._remember_view()
         self._view_x[:] = [0.0, 1.0]
         self._view_y[:] = [0.0, 1.0]
         if self._full_xlim is None:
@@ -7647,6 +8148,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         """Zoom one axis in (direction > 0) or out, keeping *anchor* -- a
         fraction of the full range, e.g. the point under the mouse -- where it
         is on screen.  Without an anchor the view zooms about its centre."""
+        self._remember_view(f"wheel-{axis}")
         v = self._view_x if axis == "x" else self._view_y
         lo, hi = v
         width = max(1e-9, hi - lo)
@@ -7896,6 +8398,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if b - a < 2:
             return
         span = x1 - x0
+        self._remember_view()
         self._view_x[:] = [(a - x0) / span, (b - x0) / span]
         self._apply_zoom()
 
@@ -7960,6 +8463,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         ctrl, shift = _event_mods(event)
         x0, x1 = self._full_xlim
         if shift:
+            self._remember_view("pan")
             lo, hi = self._view_x
             w = hi - lo
             step = 0.15 * w * (-1 if up else 1)
@@ -7985,7 +8489,112 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return ctrl
         return True
 
+    def _graph_label(self, i):
+        """'run/well' of graph *i*, or '' when it has none (wrap rows)."""
+        if getattr(self, "genotyping_active", False):
+            paths = self._gen_paths()
+            p = paths[i] if i is not None and 0 <= i < len(paths) else None
+        else:
+            keys = getattr(self, "_axes_keys", None) or []
+            p = keys[i] if i is not None and 0 <= i < len(keys) else None
+        return f"{Path(p).parent.name}/{Path(p).stem}" if p else ""
+
+    def _plot_menu_items(self, event):
+        """The graph menu for a right-click at *event*: a list of
+        (label, command, accelerator) with command None for a disabled line
+        and a None entry for a separator.  Kept apart from the popup so the
+        tests can read and run it."""
+        hit = self._plot_hit(event) if self._plot_axes else None
+        items = []
+        idx = x = y = None
+        if hit is not None:
+            ax, x, y = hit
+            idx = self._ax_index(ax)
+            name = self._graph_label(idx)
+            items.append(((f"{name} · " if name else "")
+                          + f"scan {x:.0f} · {y:.0f} V", None, ""))
+            items.append(None)
+            picking = getattr(self, "genotyping_active", False)
+            if picking and not self.area_mode:
+                items.append(("Pick the peak here",
+                              lambda: self._gen_pick_at(idx, x, y), "click"))
+                items.append(("Remove the pick here",
+                              lambda: self._gen_pick_at(idx, x, y, remove=True),
+                              "R+click"))
+                items.append(None)
+        items.append(("Zoom back", self.zoom_back if self._zoom_back else None,
+                      "Backspace"))
+        items.append(("Zoom forward", self.zoom_forward if self._zoom_fwd else None,
+                      "Shift+Backspace"))
+        if hit is not None and self._full_xlim is not None:
+            ref = self._to_ref(idx, x)
+            lo, hi = self._ref_window()
+            w = (hi - lo) / 4.0
+            items.append(("Zoom in here",
+                          lambda: self._zoom_to_scans(ref - w / 2, ref + w / 2), "wheel"))
+        zoomed = (self._view_x != [0.0, 1.0] or self._view_y != [0.0, 1.0])
+        items.append(("Reset view", self._reset_zoom if zoomed else None, "Home"))
+        if hit is not None:
+            items.append(None)
+            items.append(("Copy scan and height",
+                          lambda: self._copy_point(idx, x, y), ""))
+            keys = getattr(self, "_axes_keys", None) or []
+            if idx is not None and idx < len(keys) and keys[idx]:
+                a, b = self._ab(idx)
+                if abs(a - 1.0) > 1e-9 or abs(b) > 1e-9:
+                    def _reset_this(i=idx):
+                        self._hover_idx = i
+                        self._reset_alignment("hover")
+                    items.append((f"Reset this graph's alignment ({b:+.0f} scans)",
+                                  _reset_this, "Alt+Home"))
+        items.append(None)
+        items.append(("Save graph image…", self.save_figure, "Ctrl+Shift+S"))
+        return items
+
+    def _copy_point(self, idx, x, y):
+        name = self._graph_label(idx)
+        text = "\t".join(([name] if name else []) + [f"{x:.0f}", f"{y:.1f}"])
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self.status_var.set(f"Copied: {text.replace(chr(9), '  ')}")
+
+    def _plot_context_menu(self, event):
+        """Right-click on the graphs: zoom history, pick / remove while
+        picking, copy the point, reset the graph's alignment, save."""
+        if getattr(self, "genotyping_active", False) and not self.area_mode:
+            try:                       # the hover readout would stay behind
+                self._hide_gen_cursor()
+                self.canvas.draw_idle()
+            except Exception:                              # noqa: BLE001
+                pass
+        menu = tk.Menu(self, tearoff=0)
+        for it in self._plot_menu_items(event):
+            if it is None:
+                menu.add_separator()
+                continue
+            label, cmd, acc = it
+            menu.add_command(label=label, accelerator=acc,
+                             command=cmd or (lambda: None),
+                             state=tk.NORMAL if cmd else tk.DISABLED)
+        gui = getattr(event, "guiEvent", None)
+        try:
+            if gui is not None and hasattr(gui, "x_root"):
+                xr, yr = gui.x_root, gui.y_root
+            else:
+                xr, yr = self.winfo_pointerxy()
+            menu.tk_popup(xr, yr)
+        finally:
+            menu.grab_release()
+        self._plot_menu = menu
+        return menu
+
     def _on_plot_press(self, event):
+        if event.button in (8, 9):                      # mouse back / forward
+            self._zoom_step(back=event.button == 8)
+            return
+        if event.button == 3:
+            self._plot_context_menu(event)
+            return
         hit = self._plot_hit(event) if self._full_xlim is not None else None
         if hit is None:
             return
@@ -7993,6 +8602,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         ctrl, shift = _event_mods(event)
         idx = self._ax_index(hax)
         if event.button == 2:                           # middle drag: pan
+            self._remember_view()
             self._plot_drag = {"kind": "pan", "ax": hax,
                                "px": event.x, "view": list(self._view_x)}
         elif event.button == 1 and shift and not ctrl:  # slide this graph
@@ -8092,6 +8702,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if b - a < 2:
             self.canvas.draw_idle()
             return
+        self._remember_view()
         self._view_x[:] = [(a - x0) / (x1 - x0), (b - x0) / (x1 - x0)]
         if box_y:
             # The Y reference may itself follow the new X window ("Fit Y to
@@ -8425,6 +9036,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         """ttk scrollbar -> pan that axis (grab the thumb and slide)."""
         if not args:
             return
+        self._remember_view(f"bar-{axis}")
         v = self._view_x if axis == "x" else self._view_y
         lo, hi = v
         width = hi - lo
