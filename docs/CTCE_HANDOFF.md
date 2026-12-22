@@ -22,8 +22,9 @@
   (4 pools of 1000; manual AcqKnowledge areas give 36.9 % G vs 37 % from 385
   genotypes; heights give 41-45 %), IL-4 and CTLA-4 pools, KRAS exon 1 (279
   electropherograms with peak scans; HD1 = G·N mismatch for all 12 mutants),
-  MegaBACE .TXT exports and BIOPAC AcqKnowledge 3.x trace files. Scratch
-  study with parsers and clean CSVs in the session scratchpad (`g3mac/`).
+  MegaBACE .TXT exports and BIOPAC AcqKnowledge 3.x trace files. Study with
+  parsers and clean CSVs: `limoncello-data/ctce/archive_2001_02_G3Mac/` on the NVMe
+  disk (see `limoncello-data/ctce/README_ctce_studies.md`).
 
 ## 2026-12-22 (home): MeltScope link
 
@@ -41,8 +42,8 @@
   27-fragment data, digitised): melting calculations predict the ORDER and
   identity of the four peaks (27/27 het order) but not their spacing across
   fragments; the median pattern 0 / 0.27 / 0.82 / 1 (hom1 → het2) is as good
-  as any model. rs1695 with the 42-nt clamp: Homo1 = G/G. Scratch work (not in
-  the repo): `hetmodel/REPORT.md` in the session scratchpad.
+  as any model. rs1695 with the 42-nt clamp: Homo1 = G/G. Study (not in the repo):
+  `limoncello-data/ctce/heteroduplex_model/REPORT.md` on the NVMe disk.
 
 ## 2026-12-22 (home): SNP engine, false `ai` / new-allele flags on OY hets
 
