@@ -1,5 +1,37 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-22 (home): SNP engine, false `ai` / new-allele flags on OY hets
+
+Per checked OY rs1695 T3 Run02 F06, G06, H08 and T6: all clear 1/2
+heterozygotes (four bands of about equal height), but flagged `ai` or
+"possible new allele". Calls were right; the flags were not.
+
+1. **Standard placement follows a het's own four bands** (`_sample_aligned`,
+   `SA_*` constants). In some capillaries the heteroduplexes run much closer
+   to Homo2 than the plate's spacing (F06 ~125, H08 ~109 scans vs 151), so
+   `place_standard` took a band's satellite (~18 scans behind) or the
+   sample's bleed into the standard channel instead. After the plate offset
+   is known, a well whose sample shows exactly four strong peaks takes the
+   standard band beside each, when all four sample-to-standard offsets agree
+   within 6 scans and each gap is within e^±0.5 of the plate's. Not used on
+   merged-het plates, templates or marked wells.
+2. **New-allele flag in a 1/2 het needs a peak ≥ 0.7 x its weaker
+   homoduplex** (`HET_EXTRA_REL`). Hets leave 10-40% peaks scattered 40-180
+   scans after Homo2 (never seen in homs on T6), and an individual carries no
+   third allele beside a 1/2.
+
+Check over all 12 OY plates (1,152 wells, scratch script runs
+`genotype_plate` per run and diffs): **0 calls changed**; 10 false `ai` /
+new-allele flags cleared by (1) plus 29 het band positions corrected (mostly
+Het2 off its satellite), 47 new-allele flags cleared by (2). T6 A05 `ai`
+(Per: correct) stays. Left to look at: T6 A01 (near-empty sample, extra peak
+at 2383), T6 E06, T4 E05, T10 D06, T8 D07, homs T4 B12, T8 C07/H06, T3 G01,
+and the `ai` flags on the merged-het plates T1/T2 (fix 1 not applied there).
+An earlier, broader try (drop any band that is another's satellite) moved
+94 wells with doubtful call changes and was reverted.
+
+Saved library results change only when a plate is genotyped again (Ctrl+G).
+
 ## 2026-12-21 (home): GUI step 3 started
 
 Branch **`ctce-engine-optics`**. Zoom back / forward (Backspace,

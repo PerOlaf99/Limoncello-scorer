@@ -76,6 +76,12 @@ STD_WEAK_REL = 0.22       # ...under this share -> the call is flagged weak-std
 MIN_WELLS_AGREE = 0.20     # share of wells that must reproduce the standard's spacing
 MERGED_BELOW = 8           # scans; a narrower heteroduplex pair is one band
 GAP_SD = 0.18              # log-ratio spread of a well's gaps around the plate's
+SA_MARGIN = 60             # scans around the placement where a het's own bands are read
+SA_PEAK_FRAC = 0.3         # ...each at least this share of the biggest
+SA_MIN_SIGMA = 20          # ...and the biggest this far over noise
+SA_SEARCH = 12             # scans; the standard band near each sample band
+SA_SPREAD = 6              # scans; the four sample-to-standard offsets agree this well
+SA_GAP_LOG = 0.5           # log-ratio limit of each gap against the plate's
 PARTNER_TOL = 0.3          # relative, where the second heteroduplex may sit
 OFFSET_MAX_FRAC = 0.45     # sample offset must be under this x g1
 
@@ -333,6 +339,47 @@ def place_standard(y, sig, gaps, s=None, s_sig=1.0, window=None,
         x, side = part
         hits = hits + [x] if side > 0 else hits[:2] + [x, hits[2]]
     return hits
+
+
+def _sample_aligned(y, s, s_sig, hits, offset, gaps):
+    """A heterozygote's own four bands, read through to the standard: the
+    standard's bands where the sample's four peaks say they are, or None.
+
+    The spacing between a well's homoduplexes and its heteroduplexes varies
+    more from capillary to capillary than the plate's spacing allows for, so
+    in a well whose heteroduplexes run close the placement can take a band's
+    satellite or the next band instead.  A clean heterozygote shows the four
+    bands itself, each a fixed number of scans before the standard's band:
+    when the standard has a peak at each of them, at one shared offset, and
+    the spacing is still roughly the plate's, those are the bands."""
+    if len(hits) != 4:
+        return None
+    lo = max(CUT, int(hits[0] + offset) - SA_MARGIN)
+    hi = min(len(s), int(hits[-1] + offset) + SA_MARGIN)
+    if hi - lo < 20:
+        return None
+    seg = s[lo:hi]
+    top = float(seg.max())
+    if top < SA_MIN_SIGMA * s_sig:
+        return None
+    sp = find_peaks(seg, prominence=SA_PEAK_FRAC * top, distance=4)[0] + lo
+    if len(sp) != 4:
+        return None
+    yp = find_peaks(y, prominence=3 * noise_sigma(y), distance=2)[0]
+    bands = []
+    for p in sp:
+        want = p - offset
+        near = yp[np.abs(yp - want) <= SA_SEARCH]
+        if not len(near):
+            return None
+        bands.append(int(near[np.argmin(np.abs(near - want))]))
+    d = np.asarray(sp, float) - np.asarray(bands, float)
+    if d.max() - d.min() > SA_SPREAD or len(set(bands)) != 4:
+        return None
+    g = np.diff(bands).astype(float)
+    if np.any(g <= 0) or np.any(np.abs(np.log(g / np.asarray(gaps, float))) > SA_GAP_LOG):
+        return None
+    return bands
 
 
 def unbleed(s, y, bands):
@@ -627,6 +674,16 @@ def genotype_plate(docs, base_order="ACTG", is_channel=None, sample_channel=None
     plate_std = float(np.median(list(strength.values()))) if strength else 0.0
     ps.offset = _sample_offset({w: h for w, h in placed.items() if w in ss}, ss)
     ps.note += f"; sample runs {ps.offset:+.0f} scans from the standard"
+    if tpl is None and not ps.merged:
+        for w, (y, s0) in chans.items():
+            if w in ps.marks or not placed.get(w):
+                continue
+            fix = _sample_aligned(y, ss[w][0], ss[w][1], placed[w], ps.offset, ps.gaps)
+            if fix is not None and fix != placed[w]:
+                placed[w] = fix
+                strength[w] = std_strength(y, fix)
+                s = unbleed(s0, y, fix)
+                ss[w] = (s, noise_sigma(s), float(s[CUT:].max()))
     g1 = ps.gaps[0]
     half_h = max(3, int(0.3 * min(g1, 40)))
     for w in arrs:
@@ -731,6 +788,7 @@ def _misplaced(out, placed, ss, ps, half_h):
 # for between Homo2 and the heteroduplexes, pooled over the plate so the same
 # allele gets the same number in every well.
 EXTRA_REL = 0.25           # an extra homoduplex is at least this x the well's major one
+HET_EXTRA_REL = 0.7        # ...in a 1/2 heterozygote, at this x its weaker homoduplex
 FLAG_EXTRA_REL = 0.15      # plate vote: an extra flagged "possible new allele" at this x the major one
 EXTRA_GROUP = 0.03         # positions (share of the standard span) closer than this: one allele
 HET_REL = 0.06             # a known het's heteroduplex: at least this x the new allele's homoduplex
@@ -836,6 +894,16 @@ def _extra_alleles(out, placed, ss, ps, known=None, het_pairs=None, minor_flag_o
         base = {"hom1": ["1"], "hom2": ["2"], "het": ["1", "2"]}[row["call"]]
         extra = [a for a in hts if a not in ("1", "2")]
         flags = [f for f in row["flags"].split(",") if f]
+        if minor_flag_only and extra and row["call"] == "het" and \
+                max(h for _, h in found[w]) < HET_EXTRA_REL * min(hts["1"], hts["2"]):
+            # a heterozygote's heteroduplexes leave smaller peaks all over the
+            # stretch between Homo2 and themselves (OY T5-T9: 10-40% of the
+            # homoduplexes, never in a homozygote), and an individual carries
+            # no third allele beside a 1/2 -- only a peak as tall as its
+            # homoduplexes is worth a flag
+            for a in list(extra):
+                extra.remove(a)
+                del hts[a]
         if minor_flag_only and extra:
             u, h = max(found[w], key=lambda v: v[1])
             more = len(found[w]) - 1
