@@ -1458,6 +1458,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         auto_m.add_command(label="CTCE analysis…", command=self.show_ctce)
         auto_m.add_command(label="CTCE review (mutation engine)…", command=self.show_ctce_review)
         auto_m.add_command(label="CTCE pool review (two temperatures)…", command=self.show_pool_review)
+        auto_m.add_separator()
+        auto_m.add_command(label="Open MeltScope (melting profiles)…", command=self.open_meltscope)
 
         help_m = tk.Menu(self, tearoff=0)
         help_m.add_command(label="User manual…", command=self.show_help, accelerator="F1")
@@ -9823,6 +9825,13 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # the verdicts the review writes
         self._ctce_review_win = ctce_review.ReviewWindow(self, runs,
                                                          library_wells=self._library_wells)
+
+    def open_meltscope(self):
+        """Auto genotyping ▸ Open MeltScope…: Per's melting-profile program
+        (fragment design, melting maps), started as its own window."""
+        import meltscope_link
+        if meltscope_link.open_from_gui(self) is not None:
+            self.status_var.set("MeltScope is starting in its own window")
 
     def show_pool_review(self):
         """Auto genotyping ▸ CTCE pool review…: pool plates run at two

@@ -1,5 +1,24 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-22 (home): MeltScope link
+
+- **Auto genotyping ▸ Open MeltScope (melting profiles)…** and a **Melting…**
+  button in CTCE review (`meltscope_link.py`). MeltScope (Per's `varmelt`,
+  PySide6) is started as its own process, never imported: from the
+  `"meltscope"` prefs entry, else a `meltscope` command, else
+  `~/MeltScope-MAMA/.venv`; asks for the folder once if not found. varmelt is
+  not pip-installed in its venv, so it runs with cwd/PYTHONPATH = its source
+  folder. Output goes to `library/melt/meltscope.log`, shown if it exits at
+  once. A fragment's project is `library/melt/<fragment>.varmelt.json`.
+- Live MeltScope = github PerOlaf99/Melt-with-MAMA (`~/MeltScope-MAMA`);
+  PerOlaf99/Melt is older and has nothing MAMA lacks.
+- Heteroduplex model study (2003 KRAS, 2006 sieving, 2007 BMC Genet 8:54
+  27-fragment data, digitised): melting calculations predict the ORDER and
+  identity of the four peaks (27/27 het order) but not their spacing across
+  fragments; the median pattern 0 / 0.27 / 0.82 / 1 (hom1 → het2) is as good
+  as any model. rs1695 with the 42-nt clamp: Homo1 = G/G. Scratch work (not in
+  the repo): `hetmodel/REPORT.md` in the session scratchpad.
+
 ## 2026-12-22 (home): SNP engine, false `ai` / new-allele flags on OY hets
 
 Per checked OY rs1695 T3 Run02 F06, G06, H08 and T6: all clear 1/2

@@ -177,6 +177,7 @@ class ReviewWindow(tk.Toplevel):
         self.btn_swap = ttk.Button(top, text="Swap wild type", command=self.swap_wt, state="disabled")
         self.btn_swap.pack(side=tk.LEFT, padx=6)
         ttk.Button(top, text="Fragment…", command=self.set_fragment).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(top, text="Melting…", command=self.open_melting).pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(top, text="Save table…", command=self.save_table).pack(side=tk.RIGHT)
         ttk.Button(top, text="Scorer's calls…", command=self.choose_key).pack(side=tk.RIGHT, padx=(0, 6))
         ttk.Button(top, text="Optics card…", command=self.show_optics).pack(side=tk.RIGHT, padx=(0, 6))
@@ -378,6 +379,23 @@ class ReviewWindow(tk.Toplevel):
         if getattr(pm, "mode", "") == "pattern" and getattr(pm, "run", None):
             self._rescore_pattern()
         self.show(self.well)
+
+    def open_melting(self):
+        """Open MeltScope on this run's fragment: its project
+        library/melt/<fragment>.varmelt.json when there is one, else an empty
+        MeltScope (save the fragment's work there to find it next time)."""
+        import ctce_variants as V
+        import meltscope_link
+        frag = V.fragment_of(self.run) if self.run else ""
+        path = meltscope_link.project_path(frag) if frag else None
+        have = path is not None and path.is_file()
+        if meltscope_link.open_from_gui(self, path if have else None) is None:
+            return
+        if not have and path is not None:
+            messagebox.showinfo(
+                "Melting", f"MeltScope is starting.\n\nNo melting project for fragment {frag} yet: "
+                f"add its sequence there and save the project as\n{path}\n"
+                "to open it from here next time.", parent=self)
 
     def set_engine(self, engine):
         """Rescore the run with another engine (auto, gen-2, gen-1)."""

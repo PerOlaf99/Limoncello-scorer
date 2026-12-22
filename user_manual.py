@@ -282,6 +282,7 @@ Areas and fractions
 • Auto genotyping ▸ Export library for ML… — every stored call and correction as training rows (see MARK_LIBRARY.md).
 • Auto genotyping ▸ CTCE analysis… — cycling temperature capillary electrophoresis (see the section CTCE analysis).
 • Auto genotyping ▸ CTCE review (mutation engine)… — the trained mutation engine scores whole runs, and you confirm or correct it well by well (see the section CTCE review).
+• Auto genotyping ▸ Open MeltScope (melting profiles)… — starts MeltScope, the melting-profile program for fragment design and melting maps, in its own window. Limoncello looks for it in ~/MeltScope-MAMA (with its own .venv); if it is elsewhere you are asked for its folder once, and it is remembered. In the CTCE review, Melting… opens the run's fragment in MeltScope: its project is kept as library/melt/<fragment>.varmelt.json (save it there from MeltScope the first time). If MeltScope stops at once, its message is shown (from library/melt/meltscope.log).
 Marks, calls and learned standards are kept in the library/ folder beside the program, so a restart does not lose a marked plate."""),
 
     ("CTCE analysis", """\
