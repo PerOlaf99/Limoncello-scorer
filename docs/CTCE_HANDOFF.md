@@ -1,5 +1,37 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-22 (evening): heteroduplex model, MeltScope 0.4.1 — where to pick up
+
+Nothing changed in Limoncello this round (branch `ctce-engine-optics` is
+pushed and clean apart from Per's local CSVs). The work was in MeltScope
+(github PerOlaf99/Melt-with-MAMA, `main`, commits `a65fe41`, `e6eb8d1`) and in
+the heteroduplex study; its own handoff is `docs/HANDOFF.md` in that repo.
+
+- **MeltScope 0.4.1:** Heteroduplexes tick box (1-2 pairs), optional
+  SantaLucia NN mismatch values, 3' clamp now attached as PCR makes it
+  (reverse complement; Tm of 3'-clamped fragments shift slightly — the
+  `varmelt.peaks` output Limoncello reads did not change for 5' clamps, and
+  rs1695 still gives G/G, A/A, G·T, A·C), BRAF exon 15 CTCE example.
+- **To do on this side:** pull MeltScope at home (`~/MeltScope-MAMA`,
+  `git pull`); Limoncello finds it there. Rerun
+  `tests/test_meltscope_link.py` and `tests/test_assay_alleles.py` once.
+- **Heteroduplex study** (NVMe: `limoncello-data/ctce/heteroduplex_model/`;
+  REPORT.md sections 1-8, REPORT_kras2001.md = 9, braf2005/REPORT.md):
+  melting predicts the peak ORDER (27/27 fragments 2007, 12/12 KRAS 2001-02
+  by strand labels, BRAF homoduplex order 4/4) but not the spacing; use the
+  layout 0/0.27/0.82/1 (BRAF has a much smaller homoduplex gap, 0.02-0.14).
+  So in Limoncello: name bands by predicted order, never by predicted
+  distance; `layout_note` ranges stay as they are.
+- **Decisions waiting for Per:** (1) make the 2001-02 archive refit the
+  MeltScope default mismatch values (GT 3.86, AC 5.64, GA 2.84, CT 7.81,
+  GG 3.80, CC 8.16 kcal/mol; better on 2007 and rs1695, 0/0.27/0.75/1 vs
+  plates 0/0.25/0.77; changes Tm values Limoncello reads); (2) A↔T SNPs
+  (BRAF V600E, A·A/T·T) cannot be ordered — Per's V600E runs with a known
+  strand assignment would give the first data.
+- Other open items unchanged: GUI step 3 (answer key ✓/✗, session undo),
+  hg19 allele choice in MeltScope `dbsnp.resolve`, MeltScope audit leftovers
+  (inPCR bounds, web Na+, Tm scales, MAMA Δarea).
+
 ## 2026-12-22 (home, later): assay alleles, layout check, old text exports
 
 - **Auto genotyping ▸ Assay alleles (bases of Homo1 / Homo2)…**
