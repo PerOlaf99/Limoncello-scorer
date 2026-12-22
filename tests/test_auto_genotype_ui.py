@@ -626,7 +626,7 @@ def test_the_table_addresses_its_columns_by_name(app):
     wrong cell as soon as a column is added."""
     _mark_two(app)
     assert app._geno_col("call") == "#2"
-    assert app._geno_col("ispeaks") == "#13"
+    assert app._geno_col("ispeaks") == "#14"
     assert app._geno_col("reason") == f"#{len(app._auto_cols)}"
     assert app._geno_col("no-such-column") == ""
 

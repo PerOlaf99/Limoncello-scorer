@@ -938,6 +938,15 @@ def load_text_trace(path: Path, base_order: str = "ACGT") -> TraceDocument:
                 continue
         if nums:
             rows.append(nums)
+    # A MegaBACE text export starts with a "Run Info" header whose lines hold
+    # a stray number or two (Plate name : 241001, Run Voltage : 7.75): read
+    # as data they became scans before scan 0 and shifted the whole trace.
+    # The data rows all have the same width (4 or more numbers), so only rows
+    # of the most common such width count.
+    wide = [len(r) for r in rows if len(r) >= 4]
+    if wide:
+        common = max(set(wide), key=wide.count)
+        rows = [r for r in rows if len(r) == common]
     if not rows:
         raise ValueError(f"{path.name}: no numeric rows found")
     w = max(len(r) for r in rows)

@@ -138,7 +138,7 @@ def test_genotype_plate_fills_the_table_with_genotypes(app, engine):
     assert app.files, "the plate's files are listed"
     rows = app.genotype_plate_runs([RUN])
     assert {r["well"]: r["genotype"] for r in rows} == {"A01": "2/4", "A02": "2", "A03": ""}
-    assert app._geno_col("genotype") == "#3" and app._geno_col("ispeaks") == "#13"
+    assert app._geno_col("genotype") == "#3" and app._geno_col("ispeaks") == "#14"
     assert _cell(app, "A01", "genotype") == "2/4"
     assert _cell(app, "A01", "call") == "het"
     assert "flagged" in app._auto_tree.item(app._auto_iids[(RUN, "A03")], "tags")

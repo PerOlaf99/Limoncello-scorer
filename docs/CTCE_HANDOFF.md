@@ -1,5 +1,30 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-22 (home, later): assay alleles, layout check, old text exports
+
+- **Auto genotyping ▸ Assay alleles (bases of Homo1 / Homo2)…**
+  (`assay_alleles.py`, `library/assays.json`): bases per assay (the rs number
+  in the run name, or a name set per run); typed in, or predicted by
+  MeltScope (`python -m varmelt.peaks --json`, run headless with its own venv;
+  needs network for --rsid). New genotyping-table column `bases` (1/2 -> G/A),
+  also written by Save genotyping table. rs1695 with Per's 2006 primers
+  predicts Homo1 = G/G, Homo2 = A/A, Hetero1 G·T, Hetero2 A·C.
+- **Plate note warns when a 4-band standard's spacing is unlike a CTCE
+  standard** (`layout_note`: Homo2 outside 0.08-0.50 or Hetero1 outside
+  0.55-0.95 of the span; typical 0/0.27/0.82/1). No OY plate triggers it; no
+  call changes. A layout-seeded standard search was NOT built: every SNP plate
+  in the library is found by the plate vote, so there is nothing to test it on.
+- **`load_text_trace` fix:** a MegaBACE text export's Run Info header lines
+  with a stray number (Plate name : 241001, Run Voltage : 7.75) were read as
+  scans before scan 0 (+~19 scan shift). Only rows of the common data width
+  count now.
+- **2001-02 archive** (`KINGSTON/From G3 Mac`): TNF-β pooling paper raw data
+  (4 pools of 1000; manual AcqKnowledge areas give 36.9 % G vs 37 % from 385
+  genotypes; heights give 41-45 %), IL-4 and CTLA-4 pools, KRAS exon 1 (279
+  electropherograms with peak scans; HD1 = G·N mismatch for all 12 mutants),
+  MegaBACE .TXT exports and BIOPAC AcqKnowledge 3.x trace files. Scratch
+  study with parsers and clean CSVs in the session scratchpad (`g3mac/`).
+
 ## 2026-12-22 (home): MeltScope link
 
 - **Auto genotyping ▸ Open MeltScope (melting profiles)…** and a **Melting…**

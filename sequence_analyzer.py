@@ -1460,6 +1460,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
         auto_m.add_command(label="CTCE pool review (two temperatures)…", command=self.show_pool_review)
         auto_m.add_separator()
         auto_m.add_command(label="Open MeltScope (melting profiles)…", command=self.open_meltscope)
+        auto_m.add_command(label="Assay alleles (bases of Homo1 / Homo2)…",
+                           command=self.assay_alleles_dialog)
 
         help_m = tk.Menu(self, tearoff=0)
         help_m.add_command(label="User manual…", command=self.show_help, accelerator="F1")
@@ -5689,7 +5691,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
                 pass
             self._auto_tree = None
             self._auto_table = None
-        cols = ("well", "call", "genotype", "frac", "hom1", "hom2", "het1", "het2",
+        cols = ("well", "call", "genotype", "bases", "frac", "hom1", "hom2", "het1", "het2",
                 "snr1", "snr2", "snr3", "snr4", "ispeaks", "called", "conf",
                 "flags", "reason")
         self._auto_cols = cols              # the editors address columns by
@@ -5706,11 +5708,11 @@ class LimoncelloAnalyzerApp(tk.Tk):
         if self.pick_tree is None and self.genotyping_active and not self.area_mode:
             self._build_pick_table()
         tree = ttk.Treeview(tblf, columns=cols, show="headings", height=8)
-        widths = {"well": 56, "call": 74, "genotype": 64, "frac": 48, "hom1": 56, "hom2": 56,
+        widths = {"well": 56, "call": 74, "genotype": 64, "bases": 52, "frac": 48, "hom1": 56, "hom2": 56,
                   "het1": 56, "het2": 56, "snr1": 46, "snr2": 46, "snr3": 46,
                   "snr4": 46, "ispeaks": 104, "called": 104, "conf": 76,
                   "flags": 90, "reason": 200}
-        left = ("well", "call", "genotype", "ispeaks", "called", "conf", "flags", "reason")
+        left = ("well", "call", "genotype", "bases", "ispeaks", "called", "conf", "flags", "reason")
         headings = {"ispeaks": "IS peaks", "called": "called peaks"}
         for c in cols:
             tree.heading(c, text=headings.get(c, c))
@@ -5793,6 +5795,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         tree.delete(*tree.get_children())
         self._geno_rows = self._geno_row_source()
         self._auto_iids = {}
+        bases = self._assay_bases()
         for i, r in enumerate(self._geno_rows):
             # IS peak column: where the standard was found, so the operator can
             # eyeball it against the traces -- ``std_scans`` is set for both
@@ -5806,6 +5809,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             iid = str(i)
             tree.insert("", tk.END, iid=iid, values=(
                 r.get("well", ""), r.get("call", ""), genotype_of(r),
+                bases(r),
                 f"{r.get('frac', 0.0):.3f}",
                 f"{r.get('hom1', 0.0):.0f}", f"{r.get('hom2', 0.0):.0f}",
                 f"{r.get('het1', 0.0):.0f}", f"{r.get('het2', 0.0):.0f}",
@@ -6812,8 +6816,12 @@ class LimoncelloAnalyzerApp(tk.Tk):
         path = self._ask_save("genotypes", "Save genotyping table", self._table_types())
         if not path:
             return
+        out = export_rows(rows)
+        bases = self._assay_bases()
+        for r in out:
+            r["bases"] = bases(r)
         try:
-            save_table(Path(path), export_rows(rows))
+            save_table(Path(path), out)
         except Exception as e:
             messagebox.showerror("Save genotyping table", str(e))
             return
@@ -9825,6 +9833,155 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # the verdicts the review writes
         self._ctce_review_win = ctce_review.ReviewWindow(self, runs,
                                                          library_wells=self._library_wells)
+
+    def _assay_bases(self):
+        """A function row -> its genotype in bases ("G/A"), or "" where the
+        run's assay has no bases set (Auto genotyping ▸ Assay alleles…).
+        Each run's assay is looked up once per call of this method."""
+        import assay_alleles as AA
+        cache = {}
+
+        def f(r):
+            run = r.get("run") or ""
+            if run not in cache:
+                cache[run] = AA.alleles_of(run)
+            return AA.in_bases(genotype_of(r), table=cache[run])
+        return f
+
+    def assay_alleles_dialog(self):
+        """Auto genotyping ▸ Assay alleles…: which base Homo1 and Homo2 are for
+        the assay of the runs open, typed in or predicted by MeltScope from
+        the rs number and primers.  The genotyping table then shows the
+        genotype in bases too (bases column)."""
+        import assay_alleles as AA
+        import threading
+        runs = sorted({str(r.get("run")) for r in (getattr(self, "_geno_rows", None) or [])
+                       if r.get("run")})
+        if not runs:
+            runs = sorted({Path(p).parent.name for p in (self.files or [])})
+        assay = next((AA.assay_of(r) for r in runs if AA.assay_of(r)), "")
+        rec = AA.get(assay)
+        win = tk.Toplevel(self)
+        win.title("Assay alleles")
+        win.transient(self)
+        f = ttk.Frame(win, padding=10)
+        f.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(f, text="Which base each homoduplex band is.  Homo1 is the band that "
+                          "elutes first (the more stable homoduplex).",
+                  wraplength=460, justify=tk.LEFT).grid(row=0, column=0, columnspan=4, sticky="w")
+        ttk.Label(f, text=("Runs: " + ", ".join(runs[:4]) + (" …" if len(runs) > 4 else ""))
+                  if runs else "No runs open", foreground="#555",
+                  wraplength=460).grid(row=1, column=0, columnspan=4, sticky="w", pady=(4, 8))
+        v_assay = tk.StringVar(value=assay)
+        v1, v2 = tk.StringVar(value=rec.get("1", "")), tk.StringVar(value=rec.get("2", ""))
+        ttk.Label(f, text="Assay").grid(row=2, column=0, sticky="w")
+        ttk.Entry(f, textvariable=v_assay, width=16).grid(row=2, column=1, sticky="w")
+        ttk.Label(f, text="Homo1 (1) base").grid(row=3, column=0, sticky="w")
+        ttk.Entry(f, textvariable=v1, width=6).grid(row=3, column=1, sticky="w")
+        ttk.Label(f, text="Homo2 (2) base").grid(row=4, column=0, sticky="w")
+        ttk.Entry(f, textvariable=v2, width=6).grid(row=4, column=1, sticky="w")
+        src = tk.StringVar(value=rec.get("source", ""))
+        ttk.Label(f, textvariable=src, foreground="#555", wraplength=460,
+                  justify=tk.LEFT).grid(row=5, column=0, columnspan=4, sticky="w", pady=(2, 8))
+        pf = ttk.LabelFrame(f, text="Predict with MeltScope (needs network for the sequence)",
+                            padding=6)
+        pf.grid(row=6, column=0, columnspan=4, sticky="ew")
+        prim = rec.get("primers") or ["", ""]
+        v_rs = tk.StringVar(value=assay if AA.RS_RE.fullmatch(assay or "") else "")
+        v_f, v_r = tk.StringVar(value=prim[0]), tk.StringVar(value=prim[1])
+        v_g, v_side = tk.StringVar(value=rec.get("genome", "hg38")), tk.StringVar(value="5")
+        for i, (lab, var, w) in enumerate((("rs number", v_rs, 14),
+                                           ("Forward primer, clamp side (without the clamp)", v_f, 34),
+                                           ("Reverse primer", v_r, 34))):
+            ttk.Label(pf, text=lab).grid(row=i, column=0, sticky="w")
+            ttk.Entry(pf, textvariable=var, width=w).grid(row=i, column=1, columnspan=3, sticky="w")
+        ttk.Label(pf, text="Genome").grid(row=3, column=0, sticky="w")
+        ttk.Combobox(pf, textvariable=v_g, values=("hg38", "hg19"), width=6,
+                     state="readonly").grid(row=3, column=1, sticky="w")
+        ttk.Label(pf, text="Clamp on the").grid(row=3, column=2, sticky="e")
+        ttk.Combobox(pf, textvariable=v_side, values=("5", "3"), width=3,
+                     state="readonly").grid(row=3, column=3, sticky="w")
+        out = tk.StringVar(value="")
+        ttk.Label(pf, textvariable=out, wraplength=440, justify=tk.LEFT).grid(
+            row=5, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        pred = {}
+
+        def run_predict():
+            if not (v_rs.get().strip() and v_f.get().strip() and v_r.get().strip()):
+                out.set("Give the rs number and both primers.")
+                return
+            out.set("MeltScope is calculating …")
+            btn.state(["disabled"])
+            box = {}
+
+            def work():
+                try:
+                    box["res"] = AA.from_prediction(AA.predict(
+                        v_rs.get().strip(), v_f.get().strip(), v_r.get().strip(),
+                        v_g.get(), v_side.get()))
+                except Exception as e:                      # noqa: BLE001
+                    box["err"] = str(e)
+
+            th = threading.Thread(target=work, daemon=True)
+            th.start()
+
+            def poll():
+                if th.is_alive():
+                    win.after(200, poll)
+                    return
+                btn.state(["!disabled"])
+                if "err" in box:
+                    out.set(f"No prediction: {box['err']}")
+                    return
+                r = box["res"]
+                pred.clear()
+                pred.update(r)
+                v1.set(r["1"])
+                v2.set(r["2"])
+                text = "Predicted order: " + " · ".join(
+                    f"{i + 1} {x}" for i, x in enumerate(r["order"]))
+                if r["warnings"]:
+                    text += "\n" + "\n".join("⚠ " + w for w in r["warnings"])
+                out.set(text + "\nCheck it against a well of known genotype before relying on it.")
+            win.after(200, poll)
+
+        btn = ttk.Button(pf, text="Predict", command=run_predict)
+        btn.grid(row=4, column=0, sticky="w", pady=(6, 0))
+
+        def save():
+            name = v_assay.get().strip()
+            if not name:
+                messagebox.showerror("Assay alleles", "Give the assay a name (e.g. rs1695).",
+                                     parent=win)
+                return
+            a1, a2 = v1.get().strip().upper(), v2.get().strip().upper()
+            same = pred and pred.get("1") == a1 and pred.get("2") == a2
+            try:
+                AA.set_alleles(
+                    name, a1, a2,
+                    source=("MeltScope prediction (melting order), "
+                            + datetime.now().date().isoformat()) if same else "operator",
+                    het=pred.get("het") if same else None,
+                    primers=[v_f.get().strip(), v_r.get().strip()]
+                    if v_f.get().strip() else None,
+                    genome=v_g.get() if v_f.get().strip() else None)
+            except ValueError as e:
+                messagebox.showerror("Assay alleles", str(e), parent=win)
+                return
+            if runs and any(AA.assay_of(r) != name for r in runs):
+                AA.set_run_assay(runs, name)
+            win.destroy()
+            if getattr(self, "_auto_tree", None) is not None:
+                self._sync_geno_table()
+            self.status_var.set(f"Assay {name}: Homo1 = {a1}/{a1}, Homo2 = {a2}/{a2}"
+                                if a1 else f"Assay {name}: bases cleared")
+
+        bf = ttk.Frame(f)
+        bf.grid(row=7, column=0, columnspan=4, sticky="e", pady=(10, 0))
+        ttk.Button(bf, text="Cancel", command=win.destroy).pack(side=tk.RIGHT)
+        ttk.Button(bf, text="Save", command=save).pack(side=tk.RIGHT, padx=6)
+        win.bind("<Escape>", lambda e: win.destroy())
+        return win
 
     def open_meltscope(self):
         """Auto genotyping ▸ Open MeltScope…: Per's melting-profile program

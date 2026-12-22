@@ -76,6 +76,9 @@ STD_WEAK_REL = 0.22       # ...under this share -> the call is flagged weak-std
 MIN_WELLS_AGREE = 0.20     # share of wells that must reproduce the standard's spacing
 MERGED_BELOW = 8           # scans; a narrower heteroduplex pair is one band
 GAP_SD = 0.18              # log-ratio spread of a well's gaps around the plate's
+TYPICAL_LAYOUT = (0.0, 0.27, 0.82, 1.0)   # Homo1, Homo2, Hetero1, Hetero2 over the span (2007, 27 fragments)
+LAYOUT_HOMO2 = (0.08, 0.50)                # outside these a plate's spacing is noted as unusual
+LAYOUT_HETERO1 = (0.55, 0.95)
 SA_MARGIN = 60             # scans around the placement where a het's own bands are read
 SA_PEAK_FRAC = 0.3         # ...each at least this share of the biggest
 SA_MIN_SIGMA = 20          # ...and the biggest this far over noise
@@ -511,7 +514,31 @@ def find_plate_standard(arrs: Dict[str, np.ndarray], base_order="ACTG",
     if unanchored:
         ps.anchored = False
         ps.note += " (no sample product to check it against)"
+    odd = layout_note(gaps)
+    if odd:
+        ps.note += "; " + odd
     return ps
+
+
+def layout_note(gaps) -> str:
+    """A warning when a four-band standard's spacing is unlike a CTCE
+    standard's, else "".
+
+    Across 27 fragments (Ekstrøm, Bjørheim & Thilly 2007, BMC Genet 8:54) the
+    bands sit at 0 / 0.27 / 0.82 / 1 of the Homo1 -> Hetero2 span, and Per's
+    rs1695 plates at 0 / 0.18-0.33 / 0.69-0.83 / 1 with temperature.  Melting
+    calculations predict the order of the bands, not their spacing, so this
+    typical pattern is the expectation; a plate vote far from it more likely
+    took a primer front or a satellite than the standard."""
+    g = np.asarray(gaps, float)
+    if len(g) < 3 or g[2] < MERGED_BELOW or g.sum() <= 0:
+        return ""
+    h2, he1 = g[0] / g.sum(), (g[0] + g[1]) / g.sum()
+    if LAYOUT_HOMO2[0] <= h2 <= LAYOUT_HOMO2[1] and LAYOUT_HETERO1[0] <= he1 <= LAYOUT_HETERO1[1]:
+        return ""
+    return (f"spacing unlike a CTCE standard (Homo2 at {h2:.2f}, Hetero1 at {he1:.2f} "
+            f"of the span; typically {TYPICAL_LAYOUT[1]:.2f} / {TYPICAL_LAYOUT[2]:.2f}): "
+            f"check the standard")
 
 
 def _marked_standard(arrs, base_order, marks, is_channel=None, sample_channel=None):
