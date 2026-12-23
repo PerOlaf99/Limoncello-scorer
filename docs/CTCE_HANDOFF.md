@@ -45,6 +45,20 @@ as seen; check Ctrl+P by hand once.
   Melt-with-MAMA. Push them from a machine with write access (or add a key)
   before working on MeltScope at work, or the work copy will diverge.
 
+### OY rs1695 T9 measured for MeltScope (read only, nothing changed)
+- Peak shape and satellites of the T9 sample peaks went into MeltScope's
+  simulated CE (see its handoff). Every peak, heteroduplexes too, has a
+  Taq stutter / +A shoulder (~15 %, ~6 scans behind) and a far satellite
+  (~13-15 %, ~20-23 scans behind).
+- In the 42 het wells the main peaks give mass-action shares
+  (0.24/0.26/0.25/0.25). Homozygotes: other homoduplex 1-3 %, hets ~1 % of
+  the main peak.
+- **Check:** library `frac` for the het wells is median 0.43, while the
+  homoduplex heights give 0.50 (sqrt(H2)/(sqrt(H1)+sqrt(H2))). Maybe only a
+  different definition of frac; worth a look.
+- MeltScope on rs1695 with Per's primers predicts G/G, A/A, G·T, A·C
+  (A/A = Homo2), as T9 shows.
+
 ### Still open
 Unchanged from 2026-12-22 below: the two decisions waiting for Per
 (2001-02 mismatch refit as MeltScope default; V600E strand data), GUI step 3
