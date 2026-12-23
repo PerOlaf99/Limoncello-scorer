@@ -39,11 +39,9 @@ as seen; check Ctrl+P by hand once.
   --without-pip`, packages installed with the Limoncello venv's pip: the
   home PC lacks python3-venv). `tests/test_meltscope_link.py` and
   `tests/test_assay_alleles.py` pass against it.
-- **Two MeltScope commits are on the home PC only, NOT on GitHub**
-  (`fb07632` boxed Heteroduplexes tick, `da84544` Simulated CE window): the
-  home PC's GitHub key is the Limoncello deploy key, read-only for
-  Melt-with-MAMA. Push them from a machine with write access (or add a key)
-  before working on MeltScope at work, or the work copy will diverge.
+- MeltScope commits are all pushed. The home PC has its own MeltScope
+  deploy key (`~/.ssh/id_ed25519_meltscope`, alias `github-meltscope`), so
+  it can push MeltScope; Limoncello keeps `id_ed25519_limoncello`.
 
 ### OY rs1695 T9 measured for MeltScope (read only, nothing changed)
 - Peak shape and satellites of the T9 sample peaks went into MeltScope's
