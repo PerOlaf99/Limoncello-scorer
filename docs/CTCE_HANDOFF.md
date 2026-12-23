@@ -1,5 +1,58 @@
 # CTCE handoff (2026-11-19, work PC)
 
+## 2026-12-23 (home): manual, folders reopen at start, MeltScope simulated CE — where to pick up
+
+Branch **`ctce-engine-optics`**, pushed (`5238606`, `b34a289`). Full suite:
+687 passed, 63 skipped. Per's two OY rs1695 T9 CSVs are still untracked on
+the home PC only.
+
+### Done in Limoncello
+- **Manual** (`user_manual.py`): new section **MeltScope (melting
+  profiles)** — what it is (Per's Variant Melting Profile tool, repo
+  Melt-with-MAMA), what it does, what Limoncello uses it for (Assay alleles
+  → Predict, Melting… in the CTCE review), what to trust (order yes, spacing
+  no; A↔T SNPs cannot be ordered), install and where it is looked for. Also
+  added items that were missing: View ▸ Plate overlay (aligned on
+  standard)…, Photo behind the empty view, Channels, the menu paths of Zoom
+  forward / Full screen / Text size / Baseline correction, the four
+  Dye-overlap correction choices, Help menu, Melting… and ⊕ Add… buttons.
+  Every one of the 157 menu items is now in the manual (the rest are single
+  values of submenus whose range is given).
+- **Data folders reopen at start** (`restore_session`, `_save_session` in
+  `sequence_analyzer.py`): folders, opened runs (✓), hidden files and the
+  well on screen are saved in `library/prefs.json` ("session") on every
+  change, so a crash or power cut loses nothing. Missing folders (disk not
+  mounted) are named in the status line and kept for the next start; Clear
+  folders forgets them; File ▸ Reopen last folders at start (on by default)
+  turns it off; `--folder` wins. Only `main()` restores, so tests never
+  touch the real session. Picked peaks are NOT autosaved (decided against
+  for now). Tests: `tests/test_session_restore.py`.
+
+### Flaky test
+`tests/test_one_result_set.py::test_plate_map_docks_with_ctrl_p_and_shows_genotypes`
+failed twice and passed once on the home PC (also on the old commit): the
+simulated Ctrl+P seems to depend on window focus. Not a program bug as far
+as seen; check Ctrl+P by hand once.
+
+### MeltScope (see its own `docs/HANDOFF.md`)
+- Home PC now has `~/MeltScope-MAMA` with a `.venv` (made with `venv
+  --without-pip`, packages installed with the Limoncello venv's pip: the
+  home PC lacks python3-venv). `tests/test_meltscope_link.py` and
+  `tests/test_assay_alleles.py` pass against it.
+- **Two MeltScope commits are on the home PC only, NOT on GitHub**
+  (`fb07632` boxed Heteroduplexes tick, `da84544` Simulated CE window): the
+  home PC's GitHub key is the Limoncello deploy key, read-only for
+  Melt-with-MAMA. Push them from a machine with write access (or add a key)
+  before working on MeltScope at work, or the work copy will diverge.
+
+### Still open
+Unchanged from 2026-12-22 below: the two decisions waiting for Per
+(2001-02 mismatch refit as MeltScope default; V600E strand data), GUI step 3
+(answer key ✓/✗, session undo), the wells to look at by hand (T6 A01/E06,
+T4 E05, T10 D06, T8 D07, homs T4 B12, T8 C07/H06, T3 G01, `ai` on T1/T2),
+MeltScope `dbsnp.resolve` hg19 allele and audit leftovers.
+
+
 ## 2026-12-22 (evening): heteroduplex model, MeltScope 0.4.1 — where to pick up
 
 Nothing changed in Limoncello this round (branch `ctce-engine-optics` is
