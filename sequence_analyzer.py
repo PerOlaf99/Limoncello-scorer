@@ -709,6 +709,14 @@ class LimoncelloAnalyzerApp(tk.Tk):
         # run folders whose files are in the Samples list: a folder added to
         # Data folders is only listed there until it is opened (double-click)
         self.active_runs: set[str] = set()
+        # the session (Data folders, opened runs, hidden files, the well on
+        # screen) is saved as it changes and reopened at the next start --
+        # only when started as the program (main() calls restore_session),
+        # so tests and scripts never read or overwrite it
+        self._session_on = False
+        self._session_last = None
+        self._session_missing: List[str] = []     # folders not found at start
+        self._session_missing_open: set[str] = set()
         self._bg_checked = False
         self.settings = AnalysisSettings()
         self.base_order_var = tk.StringVar(value=self.settings.base_order)
@@ -1248,6 +1256,11 @@ class LimoncelloAnalyzerApp(tk.Tk):
                            accelerator="Ctrl+O")
         file_m.add_command(label="Clear folders…",
                            command=lambda: self.clear_folders(confirm=True))
+        self.reopen_folders = tk.BooleanVar(
+            value=bool(mark_library.load_prefs().get("reopen_folders", True)))
+        file_m.add_checkbutton(label="Reopen last folders at start",
+                               variable=self.reopen_folders,
+                               command=self._reopen_changed)
         file_m.add_separator()
         file_m.add_command(label="Export sequence (FASTA)…", command=self.export_fasta)
         file_m.add_command(label="Export base-call peaks (CSV)…", command=self.export_peaks,
@@ -2957,6 +2970,8 @@ class LimoncelloAnalyzerApp(tk.Tk):
             return
         self.folders.clear()
         self._folder_paths.clear()
+        self._session_missing = []
+        self._session_missing_open = set()
         self._run_tints = {}                # colours start again from the first
         self.active_runs.clear()
         self.excluded.clear()
@@ -2964,6 +2979,104 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.folder_list.delete(0, tk.END)
         self.refresh_file_list()
         self.redraw()
+
+    # ------------------------------------------------------------- session
+    def _session_state(self) -> dict:
+        """What reopens at the next start: every run folder in Data folders
+        (also those not found this time, e.g. a disk not mounted), the runs
+        opened into the Samples list, files hidden one by one, and the well
+        on screen."""
+        folders = [str(p) for p in self.folders]
+        # a missing folder added again by hand is an ordinary one now
+        self._session_missing = [m for m in self._session_missing if m not in folders]
+        self._session_missing_open &= set(self._session_missing)
+        folders += self._session_missing
+        shown = str(self.selected[0]) if self.selected else ""
+        return {"folders": folders,
+                "open": sorted(self.active_runs | self._session_missing_open),
+                "hidden": sorted(self.excluded),
+                "shown": shown}
+
+    def _save_session(self):
+        """Save the session at once, on every change, so a crash or a power
+        cut loses nothing of it.  Skipped when it has not changed."""
+        if not self._session_on:
+            return
+        state = self._session_state()
+        if state == self._session_last:
+            return
+        self._session_last = state
+        try:
+            prefs = mark_library.load_prefs()
+            prefs["session"] = state
+            mark_library.save_prefs(prefs)
+        except Exception:                                  # noqa: BLE001
+            pass
+
+    def _reopen_changed(self):
+        try:
+            prefs = mark_library.load_prefs()
+            prefs["reopen_folders"] = bool(self.reopen_folders.get())
+            mark_library.save_prefs(prefs)
+        except Exception:                                  # noqa: BLE001
+            pass
+
+    def restore_session(self):
+        """Put back the Data folders, opened runs, hidden files and the well
+        on screen of the last session (File > Reopen last folders at start),
+        then keep saving the session as it changes.  Folders that are not
+        there now are named in the status line and kept for the next start;
+        File > Clear folders… forgets them."""
+        state = mark_library.load_prefs().get("session") or {}
+        if self.folders or not self.reopen_folders.get() or not state.get("folders"):
+            self._session_on = True
+            self._save_session()
+            return
+        opened = set(state.get("open") or [])
+        known = set()
+        for f in state.get("folders") or []:
+            p = Path(f)
+            try:
+                ok = p.is_dir()
+            except OSError:
+                ok = False
+            if not ok:
+                if f not in self._session_missing:
+                    self._session_missing.append(f)
+                    if f in opened or str(p) in opened:
+                        self._session_missing_open.add(f)
+                continue
+            key = str(p.resolve())
+            if key in known:
+                continue
+            known.add(key)
+            self.folders.append(p)
+            self._folder_paths.append(p)
+            self.folder_list.insert(tk.END, p.name)
+            if key in opened or f in opened:
+                self.active_runs.add(key)
+        self.excluded = set(state.get("hidden") or [])
+        self._mark_folders()
+        self.refresh_file_list()
+        shown = state.get("shown") or ""
+        for i, f in enumerate(self.files):
+            if str(f) == shown:
+                self.file_list.selection_clear(0, tk.END)
+                self.file_list.selection_set(i)
+                self.file_list.activate(i)
+                self.file_list.see(i)
+                self.on_file_select(None)
+                break
+        msg = (f"Reopened the last session: {len(self.folders)} run folder(s), "
+               f"{len(self.active_runs)} listed")
+        if self._session_missing:
+            msg += (f"; {len(self._session_missing)} not found (disk not mounted?), "
+                    "kept for the next start: "
+                    + ", ".join(Path(m).name for m in self._session_missing[:4])
+                    + (" …" if len(self._session_missing) > 4 else ""))
+        self.status_var.set(msg)
+        self._session_on = True
+        self._save_session()
 
     def _well_parts(self, name: str):
         m = WELL_RE.search(name)
@@ -3043,6 +3156,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             self._plate_files_cache = {}        # folders changed: re-scan
             self._sync_geno_table()
             self._plate_map_refresh()
+        self._save_session()
 
     def select_all_samples(self, _evt=None):
         """Select every sample in the list (Ctrl+A)."""
@@ -3089,6 +3203,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
             else:
                 n = len(self.selected)
             self.n_graphs.set(max(1, min(MAX_GRAPHS, n)))
+        self._save_session()
         self.redraw()
 
     # ------------------------------------------------------------------ page
@@ -3122,6 +3237,7 @@ class LimoncelloAnalyzerApp(tk.Tk):
         self.cycle_pos = idxs[0] if idxs else 0
         self._hand_picked = False
         self.selected = [self.files[i] for i in idxs]
+        self._save_session()
         self.file_list.selection_clear(0, tk.END)
         for i in idxs:
             self.file_list.selection_set(i)
@@ -10367,6 +10483,8 @@ def main():
         from analyzer_core import environment_report
         raise SystemExit(environment_report())
     app = LimoncelloAnalyzerApp(initial_folders=args.folder)
+    # after the window is up, so a large session does not keep it blank
+    app.after(100, app.restore_session)
     app.mainloop()
 
 
