@@ -58,6 +58,17 @@ as seen; check Ctrl+P by hand once.
   different definition of frac; worth a look.
 - MeltScope on rs1695 with Per's primers predicts G/G, A/A, G·T, A·C
   (A/A = Homo2), as T9 shows.
+- MeltScope's simulated CE run model is now fitted on BRAF 2005 and the
+  T9 rs1695 times together (T9 het medians in scans: 2299.5 / 2391.5 /
+  2587.5 / 2683; model within 0.16 min). Project file
+  `~/rs1695_GSTP1_CTCE.json` on the home PC.
+
+### Disk clean-up on the home PC (2026-12-23, with Per's OK)
+Deleted: `~/.local/lib/python3.12` (TensorFlow etc. for the old CNN
+basecaller; Python 3.12 no longer installed), `~/.cache/pip`,
+`~/electropherogram/wineprefix` (Wine for the Cimarron DLL comparison),
+`~/limoncello_work/cleanroom` (basecaller re-implementation scratch).
+Kept: `~/limoncello_work/ctce`, `ctce_flat_links`. 26 GB free after.
 
 ### Still open
 Unchanged from 2026-12-22 below: the two decisions waiting for Per
