@@ -61,6 +61,15 @@ as seen; check Ctrl+P by hand once.
   2587.5 / 2683; model within 0.16 min). Project file
   `~/rs1695_GSTP1_CTCE.json` on the home PC.
 
+- MeltScope later on 12-23: three-allele simulated CE, the window now
+  follows the pair drawn in the chart, single-strand peak symmetric; open
+  question on BRAF V600E's A·A / T·T heteroduplexes (see MeltScope
+  handoff); injection (normal/double) and a
+  labelled-primer peak added (primer at 0.81 × T0, from the 2012 theory
+  paper); run model refitted with the 2007 BRCA1 temperature series,
+  checked on 24 fragments, and a cycling-range control (see MeltScope
+  handoff).
+
 ### Disk clean-up on the home PC (2026-12-23, with Per's OK)
 Deleted: `~/.local/lib/python3.12` (TensorFlow etc. for the old CNN
 basecaller; Python 3.12 no longer installed), `~/.cache/pip`,
