@@ -101,7 +101,7 @@ Do NOT size CTCE runs this way: their internal standard is four conformers of on
 Data folders (top left)
 • Every run found under an added folder is listed here, but its files are not in the Samples list until you open the run: double-click it, or Ctrl/Shift-click several and press Enter or ▼ List files. Opened runs are ticked (✓) and each gets its own pale colour, and its files in the Samples list get the same colour, so you can see which run a file is from (the text colour still shows the file type). Double-click a run again to take its files out.
 • Work on a large project a few runs at a time: open Run01 and Run02, do the work, then the broom (Clear list) and open the next pair.
-• – Remove run takes the selected runs out of Data folders; File ▸ Clear folders… empties both lists (it asks first).
+• ⊕ Add… (under Data folders) adds a folder, like File ▸ Add data folder…; – Remove run takes the selected runs out of Data folders; File ▸ Clear folders… empties both lists (it asks first).
 
 Samples / files
 • Each line is one trace, shown as run/file. Click to plot; Ctrl/Shift-click to plot several; Ctrl+A selects them all.
@@ -188,7 +188,14 @@ Plot styles
 ```
 On/off
 • View ▸ Show base letters on peaks, View ▸ Show quality numbers (zoomed), View ▸ Show quality profile (0-100) (a green quality line, off by default), View ▸ Show instrument current (µA) (also the µA tick in the channel bar).
-• View ▸ Y scale, View ▸ Fit Y to view, View ▸ Overlay runs of the same well, View ▸ Always show table under graphs — as in the view bar.
+• View ▸ Y scale (Shared by all graphs / Each graph its own), View ▸ Fit Y to view, View ▸ Overlay runs of the same well, View ▸ Baseline correction, View ▸ Smoothing and View ▸ Smoothing method, View ▸ Always show table under graphs — as in the view bar (Moving around the graphs). View ▸ Baseline window… sets the baseline's window in scans.
+• View ▸ Photo behind the empty view — a photo fills the graph area while no well is shown (on by default; untick for a plain background). It is chosen at random from the Background* / BG* pictures beside the program.
+• View ▸ Zoom back / View ▸ Zoom forward (Backspace / Shift+Backspace), View ▸ Full screen (F11; Esc leaves it), View ▸ Text size (Larger, Smaller, Normal size, or 9–18 pt; one size for every window, never below 9 pt).
+• View ▸ Channels shows or hides each channel, named by the base it carries in the run's dye order — the same switches as Ch1–Ch4 in the channel bar.
+
+Plate overlay
+• View ▸ Plate overlay (aligned on standard)… — every well of a run in one graph, each put on the plate's common time axis through the internal-standard bands the SNP engine placed in it, and coloured by the call in the genotyping table (your corrections included): hom1 blue, hom2 orange, het green, no-call grey, a new allele (“2/4”) purple. A well that sits apart from its group — a wrong call, a misplaced standard, an odd product — stands out at once; click its trace to show that well in the main window.
+• **Run** picks the run; **Channel** shows the Sample or the Standard; **Alignment**: Piecewise through the bands (the default), Shift + stretch (affine), Sum of band times (2005 CEQ), or Not aligned (as recorded). The mouse works as on the main graphs (wheel, Ctrl+wheel, Shift+wheel, double-click). A run with no standard found shows nothing; genotype it first (Auto genotyping ▸ Genotype plate (SNP engine)…).
 
 Plate map
 • View ▸ Plate map (Ctrl+P, or ▦ Plate map in the channel bar) opens the plate map in the left panel, between Data folders and Samples; it stays open after a restart until you close it. It draws one run as a plate — 96 wells, or 384 when the run has wells beyond H or 12 — each coloured by its genotype: 1 blue, 2 orange, 1/2 green, a new allele purple with its genotype (“2/4”), no-call grey “–”, white = not scored yet, light grey = no file. Wells on screen have a red outline; a black corner marks a well you corrected, a red dot a flagged well.
@@ -282,7 +289,7 @@ Areas and fractions
 • Auto genotyping ▸ Export library for ML… — every stored call and correction as training rows (see MARK_LIBRARY.md).
 • Auto genotyping ▸ CTCE analysis… — cycling temperature capillary electrophoresis (see the section CTCE analysis).
 • Auto genotyping ▸ CTCE review (mutation engine)… — the trained mutation engine scores whole runs, and you confirm or correct it well by well (see the section CTCE review).
-• Auto genotyping ▸ Open MeltScope (melting profiles)… — starts MeltScope, the melting-profile program for fragment design and melting maps, in its own window. Limoncello looks for it in ~/MeltScope-MAMA (with its own .venv); if it is elsewhere you are asked for its folder once, and it is remembered. In the CTCE review, Melting… opens the run's fragment in MeltScope: its project is kept as library/melt/<fragment>.varmelt.json (save it there from MeltScope the first time). If MeltScope stops at once, its message is shown (from library/melt/meltscope.log).
+• Auto genotyping ▸ Open MeltScope (melting profiles)… — starts MeltScope, the melting-profile program for fragment design and melting maps, in its own window (what it is: the section MeltScope). Limoncello looks for it in ~/MeltScope-MAMA (with its own .venv); if it is elsewhere you are asked for its folder once, and it is remembered. In the CTCE review, Melting… opens the run's fragment in MeltScope: its project is kept as library/melt/<fragment>.varmelt.json (save it there from MeltScope the first time). If MeltScope stops at once, its message is shown (from library/melt/meltscope.log).
 • Auto genotyping ▸ Assay alleles (bases of Homo1 / Homo2)… — which base each homoduplex band is, for the assay of the runs open (the rs number in the run name, e.g. OY_rs1695_… → rs1695, or any name you give). Type the two bases, or fill in the rs number and the two primers (the forward primer on the clamp side, without the clamp) and press Predict: MeltScope works out which homoduplex is more stable and so elutes first (Homo1), and the order of the two heteroduplexes (it needs network access for the sequence). The prediction is of the order only, from melting calculations (in Per's papers the order was right for 27 of 27 fragments); check it against a well of known genotype before relying on it. After Save, the genotyping table's bases column shows each genotype in bases (1/2 → G/A, 2 → A/A), and Save genotyping table writes it too. Kept in library/assays.json with where the bases came from.
 Marks, calls and learned standards are kept in the library/ folder beside the program, so a restart does not lose a marked plate."""),
 
@@ -396,6 +403,7 @@ Auto genotyping ▸ CTCE review (mutation engine)… opens the selected runs in 
 • **Optics card…** (button) shows what the instrument's optics were for the run (see Comments ▸ Optics card…), and warnings such as a green laser that was off.
 • **Scorer's calls…** shows a scorer's calls (an answer key CSV: well and code, with the run's name or its fragment and plate, such as the Lavage key) beside the engine's. The info panel gives the scorer's call, whether the engine agrees, and the sample's duplicate (7A / 7B) with both calls; a black corner on the map marks a well where they differ, and D jumps to the next one. The line under the legend counts agree / differ / engine uncertain. The key is remembered for the next session, and the saved table gets scorer_code, scorer_sample and scorer_agrees. Agreement is by class: wild type, mutant (any fraction) or no product; an engine "uncertain" or "low product" is counted apart.
 • **Save table…** writes the calls and verdicts of the run as CSV.
+• **Melting…** opens the run's fragment (the name from Fragment…) in MeltScope, to see where its duplexes melt (see the section MeltScope).
 • Retraining: the program ctce_retrain.py (run it from a terminal: python3 ctce_retrain.py; it needs scikit-learn: pip install scikit-learn) turns your verdicts Correct and Wrong into training examples, refits the engine with them, compares old and new on each reviewed run left out in turn, and writes models/ctce_reviewed.npz. The engine keeps using models/ctce_gen1.npz until you copy the new model over it. Reviews from several runs make the comparison meaningful."""),
 
     ("CTCE pool review (two temperatures)", """\
@@ -409,9 +417,31 @@ Auto genotyping ▸ CTCE pool review (two temperatures)… is for pool studies w
 • **Bad current.** A dark bar under a well (left half run 1, right half run 2) and a warning: that capillary's current died, dropped or spiked.
 • **Verdicts.** V variant, C candidate, N not a variant, U can't tell, Delete clears; ← → move, ↑ ↓ jump a row. Each is saved at once in the mark library of both runs (key pool_review), with the note. Save table… writes every marked well of the folder to a CSV.
 """),
+    ("MeltScope (melting profiles)", """\
+MeltScope is a separate program, the companion to Limoncello for designing and understanding CTCE fragments. Limoncello reads the peaks a CTCE run produced; MeltScope works out, from the DNA sequence alone, how a fragment and its variants melt, and so where their duplexes should run. It is Per's re-implementation of the Variant Melting Profile tool (Ekstrøm, Nakken, Johansen & Hovig, BMC Res. Notes 2015), source code on GitHub as Melt-with-MAMA (the Python package varmelt, with a Qt desktop window).
+
+What it does
+• **Melting maps.** For a fragment (with its 42-nt GC clamp) it computes the melting temperature of every base, for the reference allele and for the variant, and draws the two profiles on top of each other. Where they differ, CTCE can tell the alleles apart.
+• **Heteroduplexes.** With Heteroduplexes ticked it also computes the two mismatched duplexes (e.g. G·T and A·C for an A>G SNP), so the four CTCE bands — Homo1, Homo2, Hetero1, Hetero2 — can be predicted in order.
+• **Primer design.** From an rs number (dbSNP) or coordinates it fetches the sequence around the variant and designs PCR primer pairs with Primer3, with the GC clamp on the side that gives a clean melting slope; an in-silico PCR checks that the pair makes one product. It also designs MAMA allele-specific primers and tiles long templates (e.g. the whole mtDNA) into overlapping CTCE fragments.
+
+What Limoncello uses it for
+• **Naming the bands in bases.** Auto genotyping ▸ Assay alleles (bases of Homo1 / Homo2)… → Predict runs MeltScope in the background on the assay's rs number and primers: the more stable homoduplex elutes first and is Homo1, so the allele numbers 1 and 2 of the genotyping table become bases (rs1695 with Per's 2006 primers: Homo1 G/G, Homo2 A/A, Hetero1 G·T, Hetero2 A·C).
+• **Looking at a fragment.** Auto genotyping ▸ Open MeltScope (melting profiles)… opens it; in the CTCE review, Melting… opens the run's fragment.
+• Nothing in Limoncello's calls depends on MeltScope: it is optional, and the genotypes are the same without it.
+
+What to trust
+• Melting calculations predict the ORDER of the four peaks well (right for 27 of 27 fragments in the 2007 study and 12 of 12 KRAS mutants), but not how far apart they run: use the usual layout (0 / 0.27 / 0.82 / 1 of the span) for spacing, never the predicted distance.
+• An A↔T change (e.g. BRAF V600E: A·A and T·T heteroduplexes) cannot be put in order from melting alone; check such an assay against a well of known genotype.
+
+Installing and finding it
+• MeltScope has its own Python environment and is started as its own program, never inside Limoncello. Limoncello looks for it in this order: the folder you chose before (remembered in library/prefs.json), a meltscope command, then ~/MeltScope-MAMA with a .venv inside. If it is not found you are asked for its folder once.
+• To install: git clone the Melt-with-MAMA repository into ~/MeltScope-MAMA, then python3 -m venv .venv and .venv/bin/pip install primer3-py PySide6. Predicting from an rs number needs network access (NCBI and UCSC).
+• A fragment's melting work is kept as library/melt/<fragment>.varmelt.json; save it there from MeltScope and Melting… opens it next time. If MeltScope stops at once, its message (library/melt/meltscope.log) is shown."""),
+
     ("Fragment-length sizing", """\
 Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp against a ladder run in its own channel, as Genetic Profiler does. It is a different analysis from peak picking and CTCE genotyping.
-• Dye overlap: every dye also shows up in its neighbours' channels (on MegaBACE plates HEX reads at 56–109 % in the NED channel), which leaves pull-up copies of strong peaks. Sizing removes it first with a spectral overlap matrix — the run's own Genetic Profiler calibration (xtm/xtalk.tdb) or one measured from the plate's single-dye matrix-standard wells, found automatically. Choose with Fragment analysis ▸ Dye-overlap correction; Fragment analysis ▸ Dye-overlap matrix of this run… shows the matrix, where it came from, the dye on each channel, and how well it works: the crosstalk left on the run's clean single-dye peaks with and without it.
+• Dye overlap: every dye also shows up in its neighbours' channels (on MegaBACE plates HEX reads at 56–109 % in the NED channel), which leaves pull-up copies of strong peaks. Sizing removes it first with a spectral overlap matrix — the run's own Genetic Profiler calibration (xtm/xtalk.tdb) or one measured from the plate's single-dye matrix-standard wells, found automatically. Choose with Fragment analysis ▸ Dye-overlap correction (Automatic (run calibration, else single-dye wells), the default; The run's Genetic Profiler calibration; Measured from the plate's single-dye wells; or None (raw channels)); Fragment analysis ▸ Dye-overlap matrix of this run… shows the matrix, where it came from, the dye on each channel, and how well it works: the crosstalk left on the run's clean single-dye peaks with and without it.
 • Every channel is baseline-corrected before peaks are found; a peak must stand 50 units above the baseline. Peaks below half the smallest ladder band (the primer/dye blob) are left out.
 • Each sized peak gets a quality score 0–100 from the ladder fit, signal/noise, peak shape, dye pull-up, position inside the ladder and clipping; the flags column says which lowered it.
 • Fragment analysis ▸ Show fragment sizes on traces labels each ladder band with its length in bp (bold, under a ▼: dark red = on the curve, orange = more than 1.5 bp off the curve through the other bands, grey = left out of the curve), so you can read the ladder straight off the trace, and the sized peaks (green: quality ≥ 80, orange: lower); Fragment analysis ▸ Label peaks with quality ≥ sets the cut-off and Fragment analysis ▸ Dye-corrected traces shows the channels with the overlap removed.
@@ -482,7 +512,7 @@ Fragment analysis ▸ Size selected wells… sizes the sample's peaks in bp agai
   right-click                          the graph menu
 ```
 In this manual: Ctrl+F jumps to the search box; Enter finds the next match.
-Help ▸ Keyboard shortcuts… lists all of them in one table."""),
+Help ▸ Keyboard shortcuts… lists all of them in one table; Help ▸ User manual… (F1) opens this manual and Help ▸ About shows the formats and base callers the program serves."""),
 
     ("When something looks wrong", """\
 • **Only one graph although several wells are selected** — raise Graphs in the view bar; the text beside it says how many are selected.
