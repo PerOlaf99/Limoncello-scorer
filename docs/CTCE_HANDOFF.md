@@ -70,6 +70,11 @@ as seen; check Ctrl+P by hand once.
   checked on 24 fragments, and a cycling-range control (see MeltScope
   handoff). 12-24: mismatch values tested on the 2007 27-fragment data —
   kras-fit stays (MeltScope `docs/hetfit_2007/`); the archive refit is worse.
+  Whole-domain melting measure tried: worse; a ±7–15-base window slightly
+  better, not adopted. Simulated CE got a Heteroduplex gap × control
+  (BRCA1 preset ×2.4: least stable heteroduplex leaves the main peak first,
+  as measured) and peak labels that no longer cover peaks (MeltScope
+  `e0f63f2`).
 
 ### Disk clean-up on the home PC (2026-12-23, with Per's OK)
 Deleted: `~/.local/lib/python3.12` (TensorFlow etc. for the old CNN
