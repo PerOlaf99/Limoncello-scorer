@@ -74,7 +74,8 @@ as seen; check Ctrl+P by hand once.
   better, not adopted. Simulated CE got a Heteroduplex gap × control
   (BRCA1 preset ×2.4: least stable heteroduplex leaves the main peak first,
   as measured) and peak labels that no longer cover peaks (MeltScope
-  `e0f63f2`).
+  `e0f63f2`). The simulation now says it is an approximation, with the
+  papers behind it (window, chart, manual).
 
 ### Disk clean-up on the home PC (2026-12-23, with Per's OK)
 Deleted: `~/.local/lib/python3.12` (TensorFlow etc. for the old CNN
